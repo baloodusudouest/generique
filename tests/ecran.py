@@ -1,6 +1,7 @@
 """Page Générique dans un vrai navigateur, sur un faux Stash : PC et iPhone, aucune erreur ni débordement.
 Usage : python tests/ecran.py <node_modules avec react@17 react-dom@17 react-router-dom@5 bootstrap@4> <dossier des captures>"""
 
+import json
 import pathlib
 import sys
 import tempfile
@@ -91,13 +92,28 @@ def main():
                 p.get_by_role("tab", name="Mesures").click()
                 p.get_by_role("tab", name="Tags", exact=True).click()
                 p.get_by_role("button", name="Sauvegarder Stash").click()
-                p.get_by_text("sauvegarde faite").wait_for()
+                p.get_by_text("sauvegarde faite, dans le").wait_for()
                 p.get_by_role("button", name="Appliquer tout (1)").click()
                 p.get_by_text("1 tag modifié.").wait_for()
                 assert any(t["name"] == "Salle de sport !" and t["aliases"] == ["Gym"] for t in faux.tags)
-            p.get_by_role("button", name="Faits (1)").click()
+            p.get_by_role("button", name="Faits (1)" if nom == "pc" else "À faire (1)", exact=True).click()
             p.get_by_text("Historique : 1 changement").click()
             voir("tags")
+            n = 10 if nom == "pc" else 20                         # un doublon par écran
+            faux.operation({"mode": "lexique_coller", "texte": f"? | Tag {n} | Tag {n} | Lieu | fusion : Tag {n + 1}"})
+            i = next(t["id"] for t in faux.tags if t["name"] == f"Tag {n}")
+            faux.operation({"mode": "lexique_enregistrer", "lignes": json.dumps([{"id": i, "garder": True, "categorie": "Lieu", "valide": True}])})
+            p.get_by_role("tab", name="Mesures").click()
+            p.get_by_role("tab", name="Tags", exact=True).click()
+            p.get_by_text("Coller des descriptions").click()
+            p.get_by_label("Descriptions en texte").fill("Gym | La scène se passe dans une salle de sport.")
+            p.get_by_role("button", name="Reprendre les descriptions").click()
+            p.get_by_text("1 descriptions reprises").wait_for()
+            p.get_by_text("Doublons à fusionner : 1").click()
+            voir("fusions")
+            p.get_by_role("button", name="Fusionner le tag coché").click()
+            p.get_by_text("1 tag fusionné.").wait_for()
+            assert not any(t["name"] == f"Tag {n}" for t in faux.tags)
             assert not erreurs, erreurs
             p.close()
         nav.close()

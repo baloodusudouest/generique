@@ -1,4 +1,4 @@
-"""Accès à Stash et au relais stash-plex. Écriture : trois textes fixes, et seulement si le réglage l'autorise."""
+"""Accès à Stash et au relais stash-plex. Écriture : quatre textes fixes, et seulement si le réglage l'autorise."""
 
 from __future__ import annotations
 
@@ -22,8 +22,9 @@ def progression(fraction: float) -> None:
 
 MUT_SAUVEGARDE = "mutation S($i: BackupDatabaseInput!) { backupDatabase(input: $i) }"
 MUT_TAG_CREER = "mutation C($i: TagCreateInput!) { tagCreate(input: $i) { id name } }"
-MUT_TAG_MODIFIER = "mutation T($i: TagUpdateInput!) { tagUpdate(input: $i) { id name aliases parents { id } } }"
-MUTATIONS = {MUT_SAUVEGARDE, MUT_TAG_CREER, MUT_TAG_MODIFIER}
+MUT_TAG_MODIFIER = "mutation T($i: TagUpdateInput!) { tagUpdate(input: $i) { id name description aliases parents { id } stash_ids { endpoint stash_id } } }"
+MUT_TAG_FUSIONNER = "mutation F($i: TagsMergeInput!) { tagsMerge(input: $i) { id } }"
+MUTATIONS = {MUT_SAUVEGARDE, MUT_TAG_CREER, MUT_TAG_MODIFIER, MUT_TAG_FUSIONNER}
 
 
 class Injoignable(Exception):

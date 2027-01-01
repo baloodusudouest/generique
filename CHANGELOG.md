@@ -1,5 +1,11 @@
 # Changements
 
+## 0.3.0 — 01/01/2027
+- Descriptions : collées en texte (« nom anglais | description »), écrites seulement dans une fiche qui n'en a pas.
+- Liens StashDB : cherchés par le nom anglais exact, un même lien jamais donné à deux tags, un lien déjà posé jamais changé.
+- Fusion des doublons notés dans le lexique : liste à cocher, sauvegarde exigée, fiche absorbée exportée avant avec tout ce qui la portait, sous-tags repris par la cible. Une fusion ne s'annule que par la sauvegarde.
+- Quatre écritures possibles en tout (la fusion s'ajoute aux trois de la 0.2.0).
+
 ## 0.2.0 — 01/01/2027
 Étape 1 : première version qui peut écrire dans Stash.
 - Onglet Tags : nom français, nom anglais en alias, catégorie en tag parent. Seules les lignes validées du lexique sont écrites.

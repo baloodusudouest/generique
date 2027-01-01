@@ -1,4 +1,4 @@
-"""Générique 0.2.0 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
+"""Générique 0.3.0 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
 
 import json
 import pathlib
@@ -191,10 +191,10 @@ def test_lexique_de_depart_coherent():
 
 # --- garde-fous -------------------------------------------------------------------------------------------------
 
-def test_trois_ecritures_connues_et_pas_une_de_plus():
+def test_quatre_ecritures_connues_et_pas_une_de_plus():
     import re
     textes = [m for f in RACINE.rglob("*.py") for m in re.findall(r"mutation \w+\(.*", f.read_text(encoding="utf-8"))]
-    assert len(textes) == 3 and len(generique.Stash.ecrire.__globals__["MUTATIONS"]) == 3
+    assert len(textes) == 4 and len(generique.Stash.ecrire.__globals__["MUTATIONS"]) == 4
     with pytest.raises(ValueError):
         generique.Stash({}).requete("mutation { x }")
     with pytest.raises(ValueError):
@@ -539,3 +539,77 @@ def test_sauvegarde_trop_vieille(ecrit):
     _, faire, d = ecrit
     d.ecrire("sauvegarde", {"date": "x", "a": 1})
     assert "douze heures" in faire("tags_appliquer", ids='["1"]')["error"]
+
+
+# --- 0.3.0 : descriptions, liens StashDB, fusions -----------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def sans_pause(monkeypatch):
+    from outils import tags as tg
+    monkeypatch.setattr(tg, "PAUSE_LIEN", 0)
+
+
+def test_descriptions_et_liens_ajoutes_jamais_remplaces(ecrit):
+    faux, faire, _ = ecrit
+    faux.tags[1]["description"] = "Écrite à la main"
+    faux.tags[2]["stash_ids"] = [{"endpoint": STASHDB, "stash_id": "deja"}]
+    faux.stashdb = {"Blowjob": [{"name": "Blowjob - POV", "alias_list": [], "remote_site_id": "x"}, {"name": "blowjob", "alias_list": [], "remote_site_id": "s1"}],
+                    "Oral Sex": [{"name": "Autre", "alias_list": ["Oral sex"], "remote_site_id": "s1"}]}
+    m = faire("descriptions_coller", texte="Blowjob | Sucer une bite.\nOral Sex | Autre texte\nInconnu | x\nTwink |\nTwink | Un gamin")["output"]["message"]
+    assert m.startswith("2 descriptions reprises ; 3 refusées")
+    lus = faire("tags_lire")["output"]
+    assert set(lus["a_lier"]) == {"1", "2", "4"} and not faux.ecritures
+    assert faire("tags_liens", ids=json.dumps(lus["a_lier"]))["output"]["faits"] == 1         # même lien pour deux tags : le premier seul
+    assert faire("tags_lire")["output"]["a_lier"] == [] and not faux.ecritures
+    assert _plan(faire)["1"]["ajouts"] == ["description", "lien StashDB"]
+    depart = json.loads(json.dumps(faux.tags[:8]))
+    faire("tags_sauvegarder"), faire("tags_appliquer", ids='["1", "2", "3", "4"]')
+    assert (faux.tags[0]["description"], faux.tags[0]["stash_ids"]) == ("Sucer une bite.", [{"endpoint": STASHDB, "stash_id": "s1"}])
+    assert faux.tags[1]["description"] == "Écrite à la main" and faux.tags[2]["stash_ids"][0]["stash_id"] == "deja"
+    faire("tags_annuler", numeros="[1, 2, 3, 4]")
+    assert [(x["name"], x["description"], x["stash_ids"]) for x in faux.tags[:8]] == [(x["name"], x["description"], x["stash_ids"]) for x in depart]
+
+
+def test_annuler_un_historique_de_la_0_2_0(ecrit):
+    faux, faire, d = ecrit
+    faire("tags_sauvegarder"), faire("tags_appliquer", ids='["4"]')
+    h = d.lire("historique", [])
+    for k in ("description", "stash_ids"):
+        h[0]["avant"].pop(k), h[0]["apres"].pop(k)
+    d.ecrire("historique", h)
+    faux.tags[3]["description"] = "Ajoutée ensuite"
+    assert faire("tags_annuler", numeros="[1]")["output"]["faits"] == 1
+    assert (faux.tags[3]["name"], faux.tags[3]["description"]) == ("Rareté", "Ajoutée ensuite")
+
+
+@pytest.mark.parametrize("panne", ["", "apres"])
+def test_fusionner(ecrit, panne):
+    faux, faire, d = ecrit
+    l = d.lire("lexique", {})
+    l["2"]["fusion"], l["3"]["fusion"] = "Blowjob", "Disparu"
+    d.ecrire("lexique", l)
+    faux.tags[4]["parents"] = [{"id": "2"}]                                                    # un sous-tag du doublon
+    f = {x["id"]: x for x in faire("tags_lire")["output"]["fusions"]}
+    assert f["2"]["vers"] == "Blowjob" and f["3"]["cible"] == "" and "introuvable" in f["3"]["raison"]
+    assert "Sauvegarde Stash d'abord" in faire("tags_fusionner", ids='["2"]')["error"]
+    faire("tags_sauvegarder"), faire("tags_appliquer", ids='["1"]')                            # la cible a déjà son nom français
+    assert next(x for x in faire("tags_lire")["output"]["fusions"] if x["id"] == "2")["vers"] == "Pipe"
+    faux.panne_ecriture = panne
+    r = faire("tags_fusionner", ids='["2", "3", "1"]')["output"]
+    assert r["faits"] == 1 and len(r["refuses"]) == 2
+    assert "2" not in {t["id"] for t in faux.tags} and "Oral Sex" in faux.tags[0]["aliases"]
+    assert {"id": "1"} in next(t for t in faux.tags if t["id"] == "5")["parents"]
+    e = d.lire("fusions", [])[0]
+    assert e["de"]["name"] == "Oral Sex" and e["de"]["porteurs"]["scenes"] == ["77"] and e["etat"] == "fait" and "2" not in d.lire("lexique", {})
+    assert _plan(faire)["1"]["etat"] == "fait"                                                # le nouvel alias ne redemande rien
+
+
+def test_fusion_refusee_par_stash(ecrit):
+    faux, faire, d = ecrit
+    l = d.lire("lexique", {})
+    l["2"]["fusion"] = "Blowjob"
+    d.ecrire("lexique", l)
+    faire("tags_sauvegarder")
+    faux.panne_ecriture = "avant"
+    r = faire("tags_fusionner", ids='["2"]')["output"]
+    assert r["faits"] == 0 and "verrouillée" in r["refuses"][0]["raison"] and d.lire("fusions", []) == [] and "2" in d.lire("lexique", {})

@@ -2,8 +2,8 @@
 
 À lire en premier. L'installation réelle est décrite dans le coffre « Maison » (privé) ; cadrage : projet Claude `claude/generique-dossier.md` et `claude/generique-conseil.md`.
 
-## État (01/01/2027) : 0.2.0, étape 1
-- `generique.py` : opérations de la page (`MODES`). `outils/` : `stash` (lecture, relais), `empreintes`, `mesures`, `traduction`, `lexique`, `lexique_base`, `tags` (seules écritures), `donnees`.
+## État (01/01/2027) : 0.3.0, étape 1
+- `generique.py` : opérations de la page (`MODES`). `outils/` : `stash` (lecture, relais), `empreintes`, `mesures`, `traduction`, `lexique`, `lexique_base`, `tags` et `fusions` (seules écritures), `donnees`.
 - Les clés des bases ne sont jamais lues : Stash interroge lui-même StashDB et ThePornDB (`scrapeMultiScenes`).
 - Traductions : déposées chez stash-plex 0.15.0 (`/traduire`), relevées par la page toutes les dix secondes.
 - Tags de Bobine (« Bobine : … » et les noms choisis dans ses réglages) : jamais dans le lexique, stash-plex les lit par leur nom.
@@ -14,5 +14,5 @@
 - **Décision du 01/01/2027 : les résumés ne sont pas traduits** (mistral-nemo 14 textes préférés sur 20, TranslateGemma 6, encore trop de contresens). Onglet Traductions retiré en 0.1.4 (le code Python reste pour les biographies, à trancher) ; le relais sert au lexique.
 
 ## Ensuite
-1. Valider le lexique.
-2. Étape 1, tags : seulement après une restauration réussie de Stash (GEN-06 du plan de tests). Écritures désactivées par défaut, sauvegarde avant, historique par champ, annulation.
+1. Étape 1 : 747 tags renommés sur le vrai Stash le 01/01/2027 ; descriptions, liens et 76 fusions à essayer d'abord sur la copie (`stash-essai`).
+2. Ensuite, à choisir par Julien : studios, scènes sans tag, performers.

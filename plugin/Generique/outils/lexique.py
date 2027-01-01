@@ -171,6 +171,28 @@ def coller(lexique: dict, texte: str) -> dict:
     return bilan
 
 
+def coller_descriptions(lexique: dict, texte: str) -> dict:
+    """Une ligne par tag : « anglais | description ». Le tag est retrouvé par son nom anglais d'origine."""
+    par_nom: dict[str, list[str]] = defaultdict(list)
+    for i, l in lexique.items():
+        par_nom[l["en"]].append(i)
+        if normaliser(l["en"]) != l["en"]:
+            par_nom["~" + normaliser(l["en"])].append(i)
+    bilan = {"reprises": 0, "refusees": []}
+    for brute in str(texte or "").splitlines():
+        en, barre, desc = brute.strip().strip("`").partition("|")
+        en, desc = en.strip(), " ".join(desc.split())[:500]
+        if not en and not barre:
+            continue
+        trouves = par_nom.get(en) or par_nom.get("~" + normaliser(en)) or []
+        if len(trouves) != 1 or not desc or MINEUR.search(desc):
+            bilan["refusees"].append(brute.strip()[:60])
+            continue
+        lexique[trouves[0]]["description"] = desc
+        bilan["reprises"] += 1
+    return bilan
+
+
 def pour_traduire(lexique: dict) -> dict[str, tuple[str | None, str]]:
     """Lexique donné aux traductions : la base, corrigée par ce qui a été validé."""
     res = {k: v for k, v in BASE_N.items() if k not in AMBIGUS}

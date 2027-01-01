@@ -61,3 +61,7 @@
 .gen-plan li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 6.5rem; gap: 0.4rem 0.9rem; align-items: center; padding: 0.45rem 0; border-top: 1px solid rgba(138, 155, 168, 0.25); overflow-wrap: anywhere; }
 .gen-historique { margin-top: 0.75rem; }
 @media (max-width: 767px) { .gen-plan li { grid-template-columns: minmax(0, 1fr) auto; } .gen-plan .gen-en { grid-column: 1 / -1; } }
+.gen-desc { display: block; }
+.gen-fusions, .gen-relecture { margin-bottom: 1rem; }
+.gen-plan.gen-coches li { grid-template-columns: minmax(0, 1fr) auto; }
+.gen-coches label { display: flex; gap: 0.6rem; align-items: baseline; margin: 0; cursor: pointer; }

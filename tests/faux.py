@@ -46,6 +46,7 @@ class Faux:
         self.modeles = ["translategemma:12b", "mistral-nemo:latest", "qwen2.5:14b", "qwen2.5:7b", "qwen2.5vl:7b"]
         self.plugins = {"PlexSync": {"adresse": "", "jeton": "j"}, "Bobine": {"nom_tag_film": "Mon Film"}}
         self.ecritures: list = []
+        self.stashdb: dict = {}                                # nom cherché → tags de StashDB
         self.panne_ecriture = ""
         self.operation = None                                  # pour la page : fonction(args) → sortie du script
         faux = self
@@ -101,6 +102,17 @@ class Faux:
         i = v["i"]
         if "backupDatabase" in q:
             return {"data": {"backupDatabase": None}}
+        if "tagsMerge" in q:
+            s = next(t for t in self.tags if t["id"] == i["source"][0])
+            c = next(t for t in self.tags if t["id"] == i["destination"])
+            self.tags.remove(s)
+            c.update(aliases=[*c["aliases"], s["name"], *s["aliases"]], scene_count=c["scene_count"] + s["scene_count"])
+            c["stash_ids"] = c["stash_ids"] or s["stash_ids"]
+            for t in self.tags:
+                t["parents"] = [p for p in t["parents"] if p["id"] != s["id"]]
+                if t["id"] in (i.get("values") or {}).get("child_ids", []) and {"id": c["id"]} not in t["parents"]:
+                    t["parents"].append({"id": c["id"]})
+            return {"errors": [{"message": "réponse perdue"}]} if self.panne_ecriture == "apres" else {"data": {"tagsMerge": {"id": c["id"]}}}
         noms = [i["name"], *i.get("aliases", [])]
         for t in self.tags:
             if t["id"] != i.get("id") and {n.lower() for n in noms} & {n.lower() for n in [t["name"], *t["aliases"]]}:
@@ -110,13 +122,21 @@ class Faux:
             return {"data": {"tagCreate": self.tags[-1]}}
         t = next(t for t in self.tags if t["id"] == i["id"])
         t.update(name=i["name"], aliases=[a for a in i["aliases"] if a.lower() != i["name"].lower()], parents=[{"id": p} for p in i["parent_ids"]])
+        t.update({k: i[k] for k in ("description", "stash_ids") if k in i})
         return {"errors": [{"message": "réponse perdue"}]} if self.panne_ecriture == "apres" else {"data": {"tagUpdate": t}}
 
     def graphql(self, q, v):
         if q.startswith("mutation") and "runPlugin" not in q:
             return self.ecrire(q, v)
         if "findTag(" in q:
-            return {"data": {"findTag": next((t for t in self.tags if t["id"] == v["id"]), None)}}
+            t = next((t for t in self.tags if t["id"] == v["id"]), None)
+            return {"data": {"findTag": t and {**t, "children": [{"id": x["id"]} for x in self.tags if {"id": t["id"]} in x["parents"]]}}}
+        if "scrapeSingleTag" in q:
+            return {"data": {"scrapeSingleTag": self.stashdb.get(v["q"], [])}}
+        if q.startswith("query P("):
+            champ = q.split("{ ")[1].split("(")[0]
+            liste = champ[4:].lower()
+            return {"data": {champ: {liste: [{"id": "77"}] if liste == "scenes" else []}}}
         if "scrapeMultiScenes" in q:
             if v["e"] in self.bases_en_panne:
                 return {"errors": [{"message": "base en panne"}]}

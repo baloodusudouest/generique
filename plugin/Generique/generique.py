@@ -1,4 +1,4 @@
-"""Générique 0.2.0 (étape 1) : mesures, lexique, tags en français. Écrit dans Stash seulement si le réglage l'autorise.
+"""Générique 0.3.0 (étape 1) : mesures, lexique, tags en français, fusions. Écrit dans Stash seulement si le réglage l'autorise.
 
 Bibliothèque standard seule : le script tourne dans le conteneur de Stash, qui le lance avec un JSON sur l'entrée
 standard : {"server_connection": {...}, "args": {"mode": …}}."""
@@ -13,12 +13,12 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from outils import empreintes, lexique as lx, mesures, tags as tg, traduction as tr  # noqa: E402
+from outils import empreintes, fusions as fu, lexique as lx, mesures, tags as tg, traduction as tr  # noqa: E402
 from outils.donnees import Donnees, maintenant, normaliser  # noqa: E402
 from outils.lexique_base import CATEGORIES  # noqa: E402
 from outils.stash import Injoignable, Refus, Relais, Stash, journal, progression  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def relais_de(stash: Stash) -> tuple[Relais, dict]:
@@ -263,12 +263,41 @@ def _liste(args: dict, cle: str) -> list:
 def tags_lire(stash: Stash, d: Donnees, args: dict) -> dict:
     """Onglet Tags : ce qui serait écrit, et l'historique."""
     s = d.lire("sauvegarde", {})
-    historique = d.lire("historique", [])
-    return {"ecritures": stash.ecritures_autorisees(), "par_appel": tg.PAR_APPEL, "sauvegarde": s.get("date"),
+    historique, lexique, liens = d.lire("historique", []), d.lire("lexique", {}), d.lire("liens", {})
+    tags, endpoint = tg.lire_tags(stash), stashdb(stash)
+    return {"a_lier": tg.sans_lien(lexique, tags, liens, endpoint) if endpoint else [], "ecritures": stash.ecritures_autorisees(), "par_appel": tg.PAR_APPEL, "sauvegarde": s.get("date"),
             "sauvegarde_valable": time.time() - (s.get("a") or 0) <= tg.SAUVEGARDE_VALABLE,
-            "plan": tg.plan(d.lire("lexique", {}), tg.lire_tags(stash), d.lire("categories", {})),
+            "plan": tg.plan(lexique, tags, d.lire("categories", {}), liens), "fusions": fu.prevues(lexique, tags),
+            "fusionnes": [{"date": f["date"], "de": f["de"]["name"], "vers": f["vers"]["name"], "id": f["vers"]["id"]} for f in reversed(d.lire("fusions", []))],
             "historique": [{"n": e["n"], "date": e["date"], "id": e["id"], "avant": e["avant"]["name"], "apres": e["apres"]["name"], "etat": e["etat"]}
                            for e in reversed(historique)]}
+
+
+def stashdb(stash: Stash) -> str:
+    return next((b["endpoint"] for b in empreintes.bases(stash) if "stashdb.org" in (b.get("endpoint") or "")), "")
+
+
+def tags_liens(stash: Stash, d: Donnees, args: dict) -> dict:
+    endpoint = stashdb(stash)
+    if not endpoint:
+        raise Refus("StashDB n'est pas configurée dans Stash : Réglages › Fournisseurs de métadonnées.")
+    with d.verrou():
+        return tg.chercher_liens(stash, d, [str(i) for i in _liste(args, "ids")], endpoint)
+
+
+def tags_fusionner(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        return fu.fusionner(stash, d, [str(i) for i in _liste(args, "ids")])
+
+
+def descriptions_coller(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        lexique = d.lire("lexique", {})
+        b = lx.coller_descriptions(lexique, args.get("texte"))
+        if b["reprises"]:
+            d.ecrire("lexique", lexique)
+    refus = f" ; {len(b['refusees'])} refusées : {' — '.join(b['refusees'][:5])}" if b["refusees"] else ""
+    return {"message": f"{b['reprises']} descriptions reprises{refus}"}
 
 
 def tags_sauvegarder(stash: Stash, d: Donnees, args: dict) -> dict:
@@ -312,7 +341,8 @@ def lire(stash: Stash, d: Donnees, args: dict) -> dict:
 
 
 MODES = {"calculer": calculer, "lire": lire, "essai_lancer": essai_lancer, "relever": relever, "voter": voter, "reveler": reveler, "tags_lire": tags_lire, "tags_sauvegarder": tags_sauvegarder,
-         "tags_appliquer": tags_appliquer, "tags_annuler": tags_annuler,
+         "tags_appliquer": tags_appliquer, "tags_annuler": tags_annuler, "tags_liens": tags_liens, "tags_fusionner": tags_fusionner,
+         "descriptions_coller": descriptions_coller,
          "lexique_proposer": lexique_proposer, "lexique_enregistrer": lexique_enregistrer, "lexique_copier": lexique_copier, "lexique_coller": lexique_coller}
 
 

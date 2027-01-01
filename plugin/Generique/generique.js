@@ -1,4 +1,4 @@
-// Générique 0.2.0 — page /plugin/generique de Stash : mesures, lexique des tags, tags en français.
+// Générique 0.3.0 — page /plugin/generique de Stash : mesures, lexique des tags, tags en français.
 // Sans JSX ni construction : React de Stash par PluginApi. Les écritures passent par generique.py, qui
 // les refuse tant que le réglage du plugin ne les autorise pas.
 (function () {
@@ -236,7 +236,33 @@
 
   // --- onglet Tags : écrire dans Stash ------------------------------------------------------------------------
 
-  const ETATS = [["a_faire", "À faire"], ["bloque", "Bloqués"], ["fusion", "À fusionner"], ["fait", "Faits"]];
+  const ETATS = [["a_faire", "À faire"], ["bloque", "Bloqués"], ["fait", "Faits"]];
+
+  function Fusions({ lignes, faites, pret, fusionner }) {
+    const [non, setNon] = useState({});
+    const possibles = lignes.filter((l) => l.cible);
+    const choisies = possibles.filter((l) => !non[l.id]);
+    return h("details", { className: "gen-bloc gen-large gen-fusions" }, h("summary", null, `Doublons à fusionner : ${nombre(lignes.length)}`),
+      h("p", { className: "gen-note" }, "Le tag de gauche disparaît : ses scènes, ses alias, ses sous-tags et ses liens passent à celui de droite. Une fusion ne s'annule pas ici, seulement en restaurant la sauvegarde. Décoche ce que tu veux garder."),
+      h("div", { className: "gen-actions" },
+        h("button", { className: "btn btn-danger", disabled: !pret || !choisies.length,
+          onClick: () => { if (window.confirm(`Fusionner ${choisies.length} tags ? C'est définitif : seule la sauvegarde permet de revenir en arrière.`)) fusionner(choisies); } }, choisies.length === 1 ? "Fusionner le tag coché" : `Fusionner les ${pluriel(choisies.length, "tag")} cochés`),
+        h("button", { className: "btn btn-secondary", onClick: () => setNon({}) }, "Tout cocher"),
+        h("button", { className: "btn btn-secondary", onClick: () => setNon(Object.fromEntries(possibles.map((l) => [l.id, true]))) }, "Tout décocher")),
+      h("ul", { className: "gen-plan gen-coches" }, lignes.map((l) => h("li", { key: l.id },
+        h("label", null, h("input", { type: "checkbox", checked: !!l.cible && !non[l.id], disabled: !l.cible, onChange: () => setNon((n) => Object.assign({}, n, { [l.id]: !n[l.id] })) }),
+          h("span", null, `${l.nom} (${pluriel(l.scenes, "scène")}) → ${l.vers}${l.cible ? ` (${pluriel(l.scenes_cible, "scène")})` : ""}`)),
+        l.raison ? pastille(l.raison, "attention") : null))),
+      faites.length ? h("p", { className: "gen-note" }, `Déjà fusionnés : ${faites.slice(0, 100).map((f) => `${f.de} → ${f.vers}`).join(", ")}.`) : null);
+  }
+
+  function Descriptions({ occupe, coller }) {
+    const [texte, setTexte] = useState("");
+    return h("details", { className: "gen-bloc gen-large gen-relecture" }, h("summary", null, "Coller des descriptions"),
+      h("p", { className: "gen-note" }, "Une ligne par tag : nom anglais | description. Elles apparaissent ensuite dans « À faire » et ne remplacent jamais une description déjà remplie."),
+      h("textarea", { className: "form-control text-input", rows: 6, "aria-label": "Descriptions en texte", spellCheck: false, value: texte, onChange: (e) => setTexte(e.target.value) }),
+      h("button", { className: "btn btn-primary", disabled: occupe || !texte.trim(), onClick: async () => { if (await coller(texte)) setTexte(""); } }, "Reprendre les descriptions"));
+  }
 
   function Tags() {
     const [d, setD] = useState(null);
@@ -259,7 +285,7 @@
 
     const occupe = !!avance;
     const aFaire = d.plan.filter((l) => l.etat === "a_faire");
-    const petits = aFaire.filter((l) => l.scenes > 0 && l.vers !== l.nom).slice(-5);
+    const petits = aFaire.filter((l) => l.scenes > 0).slice(-5);
     const actifs = d.historique.filter((e) => e.etat !== "annulé");
     const pret = d.ecritures && d.sauvegarde_valable && !occupe;
 
@@ -286,6 +312,18 @@
     };
     const appliquer = (lignes) => derouler("tags_appliquer", "ids", lignes.map((l) => l.id), (n) => `${pluriel(n, "tag")} ${n > 1 ? "modifiés" : "modifié"}`);
     const annuler = (es) => derouler("tags_annuler", "numeros", es.map((e) => e.n), (n) => `${pluriel(n, "tag")} remis comme avant`);
+    const fusionner = (lignes) => derouler("tags_fusionner", "ids", lignes.map((l) => l.id), (n) => `${pluriel(n, "tag")} ${n > 1 ? "fusionnés" : "fusionné"}`);
+    const lier = () => derouler("tags_liens", "ids", d.a_lier, (n) => `${pluriel(n, "lien")} StashDB ${n > 1 ? "trouvés" : "trouvé"}, à appliquer ci-dessous`);
+    const coller = async (texte) => {
+      try {
+        setNote({ texte: (await operation("descriptions_coller", { texte })).message });
+        await charger();
+        return true;
+      } catch (e) {
+        setNote({ erreur: true, texte: e.message });
+        return false;
+      }
+    };
     const sauver = async () => {
       setAvance({ fait: 0, total: 0 });
       setNote(null);
@@ -312,12 +350,17 @@
             onClick: () => { if (window.confirm(`Modifier ${aFaire.length} tags dans Stash ? Chaque changement peut être annulé.`)) appliquer(aFaire); } }, `Appliquer tout (${nombre(aFaire.length)})`),
           occupe && avance.total ? h("button", { className: "btn btn-danger", onClick: () => { arret.current = true; } }, "Arrêter") : null,
           occupe ? h("span", { role: "status" }, avance.total ? `${nombre(avance.fait)} sur ${nombre(avance.total)}…` : "Sauvegarde en cours…") : null)),
+      h(Descriptions, { occupe, coller }),
+      d.a_lier.length ? h("section", { className: "gen-bloc gen-large" }, h("h4", null, "Liens StashDB"),
+        h("p", { className: "gen-note" }, `${pluriel(d.a_lier.length, "tag")} sans lien, pas encore cherchés. La recherche ne change rien dans Stash.`),
+        h("button", { className: "btn btn-secondary", disabled: occupe, onClick: lier }, "Chercher les liens")) : null,
+      d.fusions.length || d.fusionnes.length ? h(Fusions, { lignes: d.fusions, faites: d.fusionnes, pret, fusionner }) : null,
       h("div", { className: "gen-filtres", role: "group", "aria-label": "Filtrer les tags" }, ETATS.map(([e, nom]) =>
         h("button", { key: e, className: `btn btn-sm ${etat === e ? "btn-primary" : "btn-secondary"}`, "aria-pressed": etat === e, onClick: () => { setEtat(e); setPage(0); } },
           `${nom} (${nombre(d.plan.filter((l) => l.etat === e).length)})`))),
       voulues.length ? h("ul", { className: "gen-plan" }, voulues.slice(ici * PAR_PAGE, (ici + 1) * PAR_PAGE).map((l) => h("li", { key: l.id },
-        h("div", { className: "gen-en" }, h(Link, { to: `/tags/${l.id}` }, l.nom), l.vers !== l.nom ? ` → ${l.vers}` : "", h("small", null, pluriel(l.scenes, "scène"))),
-        h("div", null, l.raison ? pastille(l.raison, "attention") : l.categorie),
+        h("div", { className: "gen-en" }, h(Link, { to: `/tags/${l.id}` }, l.nom), l.vers !== l.nom ? ` → ${l.vers}` : "", h("small", null, pluriel(l.scenes, "scène")), l.description ? h("small", { className: "gen-desc" }, l.description) : null),
+        h("div", null, l.raison ? pastille(l.raison, "attention") : l.etat === "a_faire" && l.ajouts.length ? `+ ${l.ajouts.join(", ")}` : l.categorie),
         l.etat === "a_faire" ? h("button", { className: "btn btn-sm btn-secondary", disabled: !pret, onClick: () => appliquer([l]) }, "Appliquer") : h("span"))))
         : h("p", { className: "gen-vide" }, "Aucun tag dans cette liste."),
       pages > 1 ? h("div", { className: "gen-actions" },
@@ -327,7 +370,7 @@
         h("div", { className: "gen-actions gen-historique" }, h("button", { className: "btn btn-danger", disabled: !d.ecritures || occupe || !actifs.length,
           onClick: () => { if (window.confirm(`Remettre ${actifs.length} tags comme avant ? Les tags de catégorie créés restent.`)) annuler(actifs); } }, `Tout annuler (${nombre(actifs.length)})`)),
         h("ul", { className: "gen-plan" }, d.historique.slice(0, 200).map((e) => h("li", { key: e.n },
-          h("div", { className: "gen-en" }, h(Link, { to: `/tags/${e.id}` }, e.avant !== e.apres ? `${e.avant} → ${e.apres}` : `${e.apres} (catégorie)`), h("small", null, date(e.date))), h("div", null, e.etat),
+          h("div", { className: "gen-en" }, h(Link, { to: `/tags/${e.id}` }, e.avant !== e.apres ? `${e.avant} → ${e.apres}` : `${e.apres} (fiche complétée)`), h("small", null, date(e.date))), h("div", null, e.etat),
           e.etat !== "annulé" ? h("button", { className: "btn btn-sm btn-secondary", disabled: !d.ecritures || occupe, onClick: () => annuler([e]) }, "Annuler") : h("span"))))) : null);
   }
 
