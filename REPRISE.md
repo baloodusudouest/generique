@@ -11,6 +11,8 @@
 - mistral-nemo retenu (lecture de Claude, pas encore confirmée par Julien) ; consigne réécrite en 0.1.2 : vocabulaire meilleur, mais contresens ou mot faux dans 6 textes sur 20. 0.1.3 : comparaison avec TranslateGemma 12B (choix de Julien), jamais essayé sur ces textes.
 - **Jamais essayé sur un vrai Stash** : relecture des réponses vides (0.1.1), propositions de tags.
 
+- **Décision du 01/01/2027 : les résumés ne sont pas traduits** (mistral-nemo 14 textes préférés sur 20, TranslateGemma 6, encore trop de contresens). Retirer l'onglet Traductions à la prochaine version ; garder le relais pour le lexique.
+
 ## Ensuite
-1. Lire les mesures, voter les traductions, valider le lexique.
+1. Valider le lexique.
 2. Étape 1, tags : seulement après une restauration réussie de Stash (GEN-06 du plan de tests). Écritures désactivées par défaut, sauvegarde avant, historique par champ, annulation.
