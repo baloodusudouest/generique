@@ -1,4 +1,4 @@
-// Générique 0.1.3 — page /plugin/generique de Stash : mesures, essai de traduction, lexique des tags.
+// Générique 0.1.4 — page /plugin/generique de Stash : mesures et lexique des tags.
 // Sans JSX ni construction : React de Stash par PluginApi. Rien n'est écrit dans Stash : les choix vont dans les
 // fichiers du plugin, par generique.py.
 (function () {
@@ -114,7 +114,7 @@
         h(Tableau, { titre: `Performers : ${nombre(resume.performers.total)}`, lignes: manques(resume.performers.vides), total: resume.performers.total }),
         h(Tableau, { titre: `Studios : ${nombre(resume.studios.total)}`, lignes: manques(resume.studios.vides), total: resume.studios.total }),
         h(Tableau, { titre: `Groupes : ${nombre(resume.groupes.total)}`, lignes: manques(resume.groupes.vides), total: resume.groupes.total }),
-        h(Tableau, { titre: "Textes à traduire", lignes: [["Résumés de scènes", x.resumes, `${nombre(Math.round(x.caracteres / 1000))} 000 caractères`],
+        h(Tableau, { titre: "Textes déjà présents", lignes: [["Résumés de scènes", x.resumes, `${nombre(Math.round(x.caracteres / 1000))} 000 caractères`],
           ["Résumés de groupes", x.groupes], ["Biographies", x.performers], ["Descriptions de studios", x.studios], ["Descriptions de tags", x.tags]] }),
         h("section", { className: "gen-bloc" }, h("h4", null, "Temps de validation estimé"),
           h("table", { className: "table table-sm gen-table" }, h("tbody", null,
@@ -136,37 +136,37 @@
             x2.fiches.map((f, j) => h(React.Fragment, { key: f.id }, j ? " / " : "", h(Link, { to: `/${k}/${f.id}` }, f.nom), ` (${nombre(f.scenes)})`))))))));
   }
 
-  // --- onglet Traductions ---------------------------------------------------------------------------------
+  // --- relecture du lexique hors de la page ------------------------------------------------------------------
 
-  function Traductions({ essai, occupe, lancer, voter }) {
-    const votes = essai.votes || {};
-    const faits = Object.keys(votes).length;
-    return h("div", null,
+  // Stash est ouvert en http : navigator.clipboard n'y existe pas, d'où la copie par le champ de texte.
+  function Relecture({ occupe, coller }) {
+    const [texte, setTexte] = useState("");
+    const [note, setNote] = useState("");
+    const champ = useRef(null);
+    const copier = async () => {
+      try {
+        const r = await operation("lexique_copier");
+        setTexte(r.texte);
+        setTimeout(() => {
+          const c = champ.current;
+          if (!c) return;
+          c.focus();
+          c.select();
+          let fait = false;
+          try { fait = document.execCommand("copy"); } catch (e) { /* copie refusée : le texte reste sélectionné */ }
+          setNote(fait ? `${pluriel(r.texte ? r.texte.split("\n").length : 0, "ligne")} copiée(s).` : "Texte sélectionné : Ctrl+C pour le copier.");
+        }, 50);
+      } catch (e) {
+        setNote(e.message);
+      }
+    };
+    return h("details", { className: "gen-bloc gen-large gen-relecture" }, h("summary", null, "Copier ou coller tout le lexique"),
+      h("p", { className: "gen-note" }, "Une ligne par tag : numéro | anglais | français | catégorie. Les lignes collées deviennent des propositions ; celles que tu as validées ne changent pas."),
+      h("textarea", { ref: champ, className: "form-control text-input", rows: 8, "aria-label": "Lexique en texte", spellCheck: false, value: texte, onChange: (e) => { setTexte(e.target.value); setNote(""); } }),
       h("div", { className: "gen-actions" },
-        h("button", { className: "btn btn-primary", disabled: occupe || !essai.echantillon,
-          onClick: () => { if (!essai.nombre || window.confirm("Tirer vingt textes neufs ? L'essai affiché sera remplacé.")) lancer("essai_lancer"); } },
-          essai.nombre ? "Essayer vingt textes neufs" : "Traduire vingt résumés"),
-        h("span", null, essai.echantillon ? `${essai.neufs} textes neufs en réserve${essai.neufs < 20 ? " : clique d'abord sur Calculer" : " ; le PC doit être allumé"}.` : "Lance d'abord le calcul à blanc.")),
-      essai.bilan ? h("section", { className: "gen-bloc gen-large" }, h("h4", null, "Résultat"),
-        h("table", { className: "table table-sm gen-table" },
-          h("thead", null, h("tr", null, ["Modèle", essai.seul ? "Convient" : "Préféré", "Avec un défaut", "Secondes par texte"].map((c) => h("th", { key: c }, c)))),
-          h("tbody", null, essai.bilan.slice().sort((a, b) => b.prefere - a.prefere).map((b) => h("tr", { key: b.modele },
-            h("th", { scope: "row" }, b.modele), h("td", null, b.prefere), h("td", null, `${b.avec_defaut} / ${b.faites}`), h("td", null, String(b.secondes).replace(".", ",")))))))
-        : essai.nombre ? h("p", { className: "gen-note" }, essai.seul ? `${faits} avis sur ${essai.nombre}.` : `${faits} choix sur ${essai.nombre}. Les noms des modèles s'affichent à la fin, pour ne pas t'influencer.`) : null,
-      essai.nombre && !essai.bilan && essai.fiches.every((f) => f.versions.every((v) => v.etat))
-        ? h("button", { className: "btn btn-sm btn-secondary gen-reveler", disabled: occupe, onClick: () => lancer("reveler") }, "Voir les modèles sans voter") : null,
-      essai.fiches.map((f, n) => h("section", { key: f.id, className: "gen-bloc gen-large" },
-        h("h4", null, `${n + 1}. `, h(Link, { to: `/scenes/${f.id}` }, f.titre || `scène ${f.id}`), f.studio ? ` — ${f.studio}` : ""),
-        h("details", null, h("summary", null, "Texte anglais"), h("p", { lang: "en", className: "gen-texte" }, f.texte)),
-        h("div", { className: "gen-versions" }, f.versions.map((v, i) => h("article", { key: v.cle, className: votes[f.id] === v.cle ? "gen-choisie" : "" },
-          h("header", null, h("b", null, essai.seul ? "Traduction" : `Version ${i + 1}`), v.modele ? h("small", null, v.modele) : null),
-          !v.etat ? h("p", { className: "gen-vide" }, "En attente du PC…") : h(React.Fragment, null,
-            v.titre ? h("p", { className: "gen-titre" }, v.titre) : null, h("p", { className: "gen-texte" }, v.resume || "—"),
-            (v.defauts || []).map((d) => h("div", { key: d }, pastille(d, "alerte"))),
-            v.resume ? h("button", { className: "btn btn-sm btn-secondary", "aria-pressed": votes[f.id] === v.cle, onClick: () => voter(f.id, v.cle) },
-              essai.seul ? (votes[f.id] === v.cle ? "Convient : noté" : "Convient") : votes[f.id] === v.cle ? "Choisie" : "La meilleure") : null)))),
-        f.versions.every((v) => v.etat) ? h("button", { className: "btn btn-sm btn-link", "aria-pressed": votes[f.id] === "aucune", onClick: () => voter(f.id, "aucune") },
-          essai.seul ? (votes[f.id] === "aucune" ? "Ne convient pas : noté" : "Ne convient pas") : votes[f.id] === "aucune" ? "Aucune ne convient (choisi)" : "Aucune ne convient") : null)));
+        h("button", { className: "btn btn-secondary", onClick: copier }, "Copier le lexique"),
+        h("button", { className: "btn btn-primary", disabled: occupe || !texte.trim(), onClick: async () => { if (await coller(texte)) setTexte(""); } }, "Reprendre les lignes collées"),
+        note ? h("span", { role: "status" }, note) : null));
   }
 
   // --- onglet Lexique -------------------------------------------------------------------------------------
@@ -194,7 +194,7 @@
         onClick: () => valider([Object.assign({}, l, { valide: !l.valide })]) }, l.valide ? "Rouvrir" : "Valider"));
   }
 
-  function Lexique({ lignes, categories, occupe, lancer, enregistrer }) {
+  function Lexique({ lignes, categories, occupe, lancer, enregistrer, coller }) {
     const [modifs, setModifs] = useState({});
     const [filtre, setFiltre] = useState("a_valider");
     const [cherche, setCherche] = useState("");
@@ -219,6 +219,7 @@
         h("button", { className: "btn btn-primary", disabled: occupe, onClick: () => lancer("lexique_proposer") }, lignes.length ? "Compléter les propositions" : "Proposer le lexique"),
         h("span", null, "Le nom français remplacera le nom du tag, l'anglais deviendra un alias. Rien ne change dans Stash pour l'instant.")),
       lignes.length ? h(React.Fragment, null,
+        h(Relecture, { occupe, coller }),
         h("div", { className: "gen-filtres", role: "group", "aria-label": "Filtrer le lexique" }, FILTRES.map(([f, nom]) =>
           h("button", { key: f, className: `btn btn-sm ${filtre === f ? "btn-primary" : "btn-secondary"}`, "aria-pressed": filtre === f, onClick: () => { setFiltre(f); setPage(0); } }, `${nom} (${nombre(compte[f])})`)),
           h("input", { type: "search", className: "form-control form-control-sm text-input", placeholder: "Chercher un tag", "aria-label": "Chercher un tag", value: cherche, onChange: (e) => { setCherche(e.target.value); setPage(0); } })),
@@ -253,12 +254,12 @@
     }, []);
     useEffect(() => { charger(); }, [charger]);
 
-    const faire = useCallback(async (mode, args) => {
+    const faire = useCallback(async (mode, args, dire) => {
       setOccupe(true);
       setMessage(null);
       try {
         const r = await operation(mode, args);
-        if (r && r.message && !args && vivant.current) setMessage({ texte: r.message });
+        if (r && r.message && (!args || dire) && vivant.current) setMessage({ texte: r.message });
         return true;
       } catch (e) {
         if (vivant.current) setMessage({ erreur: true, texte: e.message });
@@ -324,12 +325,11 @@
       message ? h("div", { className: `alert ${message.erreur ? "alert-danger" : "alert-success"}`, role: "status" }, message.texte) : null,
       attente ? h("p", { className: "gen-note", role: "status" }, `${pluriel(attente, "demande")} en attente du PC. Tu peux fermer la page : elles continuent.`) : null,
       d ? h(React.Fragment, null,
-        h("ul", { className: "nav nav-tabs", role: "tablist" }, [["mesures", "Mesures"], ["traductions", "Traductions"], ["lexique", "Lexique des tags"]].map(([k, nom]) =>
+        h("ul", { className: "nav nav-tabs", role: "tablist" }, [["mesures", "Mesures"], ["lexique", "Lexique des tags"]].map(([k, nom]) =>
           h("li", { key: k, className: "nav-item", role: "presentation" }, h("button", { type: "button", role: "tab", "aria-selected": onglet === k, className: `nav-link ${onglet === k ? "active" : ""}`, onClick: () => setOnglet(k) }, nom)))),
         h("div", { className: "gen-corps", role: "tabpanel" },
           onglet === "mesures" ? h(Mesures, { resume: d.resume, exemples: d.exemples || [] })
-            : onglet === "traductions" ? h(Traductions, { essai: d.essai, occupe, lancer: faire, voter: (id, choix) => faire("voter", { id, choix }) })
-            : h(Lexique, { lignes: d.lexique, categories: d.categories, occupe, lancer: faire, enregistrer: (lignes) => faire("lexique_enregistrer", { lignes: JSON.stringify(lignes) }) }))) : null);
+            : h(Lexique, { lignes: d.lexique, categories: d.categories, occupe, lancer: faire, enregistrer: (lignes) => faire("lexique_enregistrer", { lignes: JSON.stringify(lignes) }), coller: (texte) => faire("lexique_coller", { texte }, true) }))) : null);
   }
 
   PluginApi.register.route(ROUTE, Page);

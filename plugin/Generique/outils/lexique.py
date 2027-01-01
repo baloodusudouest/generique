@@ -29,6 +29,9 @@ def proposer_base(tags: list[dict], lexique: dict, reserves: set[str]) -> list[d
             lexique.pop(t["id"], None)
             continue
         ligne = lexique.get(t["id"])
+        connu = BASE_N.get(normaliser(t["name"]))
+        if ligne and connu and ligne.get("source") == "base" and not ligne.get("valide"):
+            ligne = None                                  # le lexique de départ a pu changer, et personne n'y a touché
         if ligne and ligne.get("fr"):
             if ligne["en"] != t["name"]:                  # renommé dans Stash : le travail fait est gardé, à revoir
                 ligne.update(alerte=f"renommé dans Stash, avant : {ligne['en']}", valide=False, en=t["name"])
@@ -36,7 +39,6 @@ def proposer_base(tags: list[dict], lexique: dict, reserves: set[str]) -> list[d
                     ligne["fr"] = t["name"]
             ligne["scenes"] = t.get("scene_count") or 0
             continue
-        connu = BASE_N.get(normaliser(t["name"]))
         lexique[t["id"]] = {"en": t["name"], "fr": "", "garder": False, "categorie": "", "source": "",
                             "scenes": t.get("scene_count") or 0, "valide": False}
         if connu:
@@ -69,7 +71,7 @@ def recevoir(lexique: dict, ids: list[str], texte: str) -> int:
     for i in ids:
         l = lexique.get(i)
         x = par_nom.get(normaliser(l["en"])) if l else None
-        if not l or l.get("valide"):
+        if not l or l.get("valide") or l.get("source") == "main":
             continue
         l["source"] = "ia"
         if not x:
@@ -117,10 +119,42 @@ def enregistrer(lexique: dict, lignes: list[dict]) -> int:
         garder = bool(x.get("garder"))
         fr = l["en"] if garder else " ".join(str(x.get("fr") or "").split())[:80]
         l.update(fr=fr, garder=garder, categorie=x.get("categorie") if x.get("categorie") in CATEGORIES else "",
-                 valide=bool(x.get("valide")) and bool(fr), source=l.get("source") or "main")
+                 valide=bool(x.get("valide")) and bool(fr), source="main")
         l.pop("alerte", None)
         n += 1
     return n
+
+
+def copier(lexique: dict) -> str:
+    """Le lexique en texte, pour le relire ailleurs : « numéro | anglais | français | catégorie | scènes »."""
+    lignes = sorted(((i, l) for i, l in lexique.items() if l.get("scenes") or l.get("fr")), key=lambda x: (-x[1]["scenes"], x[1]["en"].lower()))
+    net = lambda x: str(x or "").replace("|", "/")
+    return "\n".join(" | ".join((i, net(l["en"]), net(l.get("fr")), net(l.get("categorie")), str(l["scenes"]) + (" validé" if l.get("valide") else "")))
+                     for i, l in lignes)
+
+
+def coller(lexique: dict, texte: str) -> dict:
+    """Reprend des lignes corrigées, comme propositions : rien n'est validé, et une ligne déjà validée ne change pas.
+    Français égal à l'anglais : le mot anglais est gardé. Le nom anglais doit correspondre au numéro."""
+    bilan = {"reprises": 0, "validees": 0, "refusees": []}
+    categories = {normaliser(c): c for c in CATEGORIES}
+    for brute in str(texte or "").splitlines():
+        p = [x.strip() for x in brute.strip().strip("`").split("|")]
+        if len(p) < 4 or not p[0].isdigit():
+            if brute.strip().strip("`"):
+                bilan["refusees"].append(brute.strip()[:60])
+            continue
+        l, fr, categorie = lexique.get(p[0]), " ".join(p[2].split())[:80], categories.get(normaliser(p[3]))
+        if not l or normaliser(l["en"]) != normaliser(p[1]) or not fr or not categorie or MINEUR.search(fr) and fr != l["en"]:
+            bilan["refusees"].append(" | ".join(p[:4])[:60])
+        elif l.get("valide"):
+            bilan["validees"] += 1
+        else:
+            garder = normaliser(fr) == normaliser(l["en"])
+            l.update(fr=l["en"] if garder else fr, garder=garder, categorie=categorie, source="main")
+            l.pop("alerte", None)
+            bilan["reprises"] += 1
+    return bilan
 
 
 def pour_traduire(lexique: dict) -> dict[str, tuple[str | None, str]]:

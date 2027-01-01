@@ -1,4 +1,4 @@
-"""Générique 0.1.3 (étape 0b) : mesures, essai de traduction et lexique des tags. N'écrit rien dans Stash.
+"""Générique 0.1.4 (étape 0b) : mesures, essai de traduction et lexique des tags. N'écrit rien dans Stash.
 
 Bibliothèque standard seule : le script tourne dans le conteneur de Stash, qui le lance avec un JSON sur l'entrée
 standard : {"server_connection": {...}, "args": {"mode": …}}."""
@@ -17,7 +17,7 @@ from outils.donnees import Donnees, maintenant, normaliser  # noqa: E402
 from outils.lexique_base import CATEGORIES  # noqa: E402
 from outils.stash import Injoignable, Refus, Relais, Stash, journal, progression  # noqa: E402
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 
 
 def relais_de(stash: Stash) -> tuple[Relais, dict]:
@@ -233,6 +233,24 @@ def lexique_enregistrer(stash: Stash, d: Donnees, args: dict) -> dict:
     return {"message": f"{n} ligne{'s' if n > 1 else ''} enregistrée{'s' if n > 1 else ''}"}
 
 
+def lexique_copier(stash: Stash, d: Donnees, args: dict) -> dict:
+    return {"texte": lx.copier(d.lire("lexique", {}))}
+
+
+def lexique_coller(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        lexique = d.lire("lexique", {})
+        b = lx.coller(lexique, args.get("texte"))
+        if b["reprises"]:
+            d.ecrire("lexique", lexique)
+    message = f"{b['reprises']} lignes reprises comme propositions, à valider"
+    if b["validees"]:
+        message += f" ; {b['validees']} déjà validées, laissées"
+    if b["refusees"]:
+        message += f" ; {len(b['refusees'])} refusées : {' — '.join(b['refusees'][:5])}"
+    return {"message": message}
+
+
 def lire(stash: Stash, d: Donnees, args: dict) -> dict:
     """Tout ce que montre la page."""
     lexique = d.lire("lexique", {})
@@ -259,7 +277,7 @@ def lire(stash: Stash, d: Donnees, args: dict) -> dict:
 
 
 MODES = {"calculer": calculer, "lire": lire, "essai_lancer": essai_lancer, "relever": relever, "voter": voter, "reveler": reveler,
-         "lexique_proposer": lexique_proposer, "lexique_enregistrer": lexique_enregistrer}
+         "lexique_proposer": lexique_proposer, "lexique_enregistrer": lexique_enregistrer, "lexique_copier": lexique_copier, "lexique_coller": lexique_coller}
 
 
 def principal(entree: dict) -> dict:

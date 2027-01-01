@@ -1,5 +1,10 @@
 # Changements
 
+## 0.1.4 — 01/01/2027
+- Lexique : « Copier ou coller tout le lexique » pour le relire hors de la page ; les lignes collées redeviennent des propositions, une ligne validée ne change jamais.
+- Lexique de départ : registre cru, « Anal » laissé tel quel (fusion plus tard avec « Anal Sex »), « Suit » = Costume-cravate, « Costume » = Déguisement. Les propositions de départ non touchées se mettent à jour avec « Compléter les propositions ».
+- Onglet Traductions retiré : les résumés et les titres restent en anglais.
+
 ## 0.1.3 — 01/01/2027
 - Essai à l'aveugle de mistral-nemo contre TranslateGemma 12B, un modèle fait pour traduire (sa propre consigne, réponse en texte simple). S'il manque sur le PC, la page donne la commande à taper.
 - « Essayer vingt textes neufs » : le calcul garde 200 résumés en réserve, et un essai ne reprend jamais un texte déjà montré. En 0.1.2, un essai lancé pendant le calcul reprenait les mêmes.

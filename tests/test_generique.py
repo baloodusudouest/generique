@@ -1,4 +1,4 @@
-"""Générique 0.1.3 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
+"""Générique 0.1.4 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
 
 import json
 import pathlib
@@ -151,7 +151,7 @@ def test_lexique_de_bout_en_bout(banc):
     assert "2 demandés au PC" in faire("lexique_proposer")["output"]["message"]
     l = {x["en"]: x for x in faire("lire")["output"]["lexique"]}
     assert "Bobine : Film" not in l and "Mon Film" not in l                                # lus par leur nom dans stash-plex
-    assert l["Blowjob"]["fr"] == "Fellation" and l["Twink"]["garder"] and l["Rareté"]["fr"] == ""
+    assert l["Blowjob"]["fr"] == "Pipe" and l["Twink"]["garder"] and l["Rareté"]["fr"] == ""
     assert faire("relever")["output"]["reste"] == 0
     l = {x["en"]: x for x in faire("lire")["output"]["lexique"]}
     assert l["Rareté"]["fr"] == "Français rareté" and l["Gardé"]["fr"] == "Gardé" and l["Inutilisé"]["fr"] == ""
@@ -232,11 +232,11 @@ def test_fichier_illisible_jamais_pris_pour_vide(banc):
 def test_tag_renomme_dans_stash_garde_son_travail(banc):
     faux, faire, _ = banc
     faire("lexique_proposer")
-    faire("lexique_enregistrer", lignes=json.dumps([{"id": "1", "fr": "Pipe", "categorie": "Pratiques", "valide": True}]))
+    faire("lexique_enregistrer", lignes=json.dumps([{"id": "1", "fr": "Turlute", "categorie": "Pratiques", "valide": True}]))
     faux.tags[0]["name"] = "BJ"
     faire("lexique_proposer")
     l = next(x for x in faire("lire")["output"]["lexique"] if x["id"] == "1")
-    assert (l["en"], l["fr"], l["valide"]) == ("BJ", "Pipe", False) and "Blowjob" in l["alerte"]
+    assert (l["en"], l["fr"], l["valide"]) == ("BJ", "Turlute", False) and "Blowjob" in l["alerte"]
 
 
 def test_calcul_en_erreur_dit_sur_la_page(banc, monkeypatch):
@@ -389,3 +389,29 @@ def test_noms_modifies_et_anglais_apres_apostrophe():
     assert tr.controler(en, fr, []) == ["mot resté en anglais : ass", "nom modifié : Marco Lorenzen → Marco Lorenzan"]
     assert tr.noms_modifies("Scandal in the Vatican, The Swiss Guard", "Scandale au Vatican, La Garde Suisse") == []
     assert tr.controler(en, fr, [], titre="Les garçons")[-1] == "mot à corriger (âge)"
+
+
+# --- relecture du lexique hors de la page (0.1.4) --------------------------------------------------------------
+
+def test_copier_corriger_coller(banc):
+    _, faire, _ = banc
+    faire("lexique_proposer"), faire("relever")
+    faire("lexique_enregistrer", lignes=json.dumps([{"id": "3", "garder": True, "categorie": "Âge et type", "valide": True}]))
+    texte = faire("lexique_copier")["output"]["texte"]
+    assert texte.splitlines()[0] == "1 | Blowjob | Pipe | Pratiques | 40" and "3 | Twink | Twink | Âge et type | 9 validé" in texte
+    assert "Inutilisé" not in texte
+    m = faire("lexique_coller", texte="```\n1 | Blowjob | Suce | pratiques | 40\n3 | Twink | Minet | Physique\n4 | Rareté | Rareté | Physique\n"
+              "5 | Mauvais nom | X | Physique\n5 | Gardé | X | Inconnue\n5 | Gardé | Garçons | Physique\n999 | A | B | Lieu\nbla\n```")["output"]["message"]
+    assert m.startswith("2 lignes reprises") and "1 déjà validées" in m and "5 refusées" in m
+    l = {x["id"]: x for x in faire("lire")["output"]["lexique"]}
+    assert (l["1"]["fr"], l["1"]["categorie"], l["1"]["valide"]) == ("Suce", "Pratiques", False)
+    assert l["3"]["fr"] == "Twink" and l["4"]["garder"] and l["5"]["fr"] == "Gardé"
+    faire("lexique_proposer")                                                              # une correction n'est pas reprise par la base
+    assert next(x for x in faire("lire")["output"]["lexique"] if x["id"] == "1")["fr"] == "Suce"
+
+
+def test_base_modifiee_rafraichit_ce_que_personne_n_a_touche():
+    lexique = {"1": {"en": "Big Dick", "fr": "Gros sexe", "garder": False, "categorie": "Physique", "source": "base", "scenes": 1, "valide": False},
+               "2": {"en": "Big Cock", "fr": "Gros sexe", "garder": False, "categorie": "Physique", "source": "base", "scenes": 1, "valide": True}}
+    assert lx.proposer_base([tag(1, "Big Dick"), tag(2, "Big Cock")], lexique, set()) == []
+    assert (lexique["1"]["fr"], lexique["2"]["fr"]) == ("Grosse bite", "Gros sexe")
