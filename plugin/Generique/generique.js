@@ -1,4 +1,4 @@
-// Générique 0.1.4 — page /plugin/generique de Stash : mesures et lexique des tags.
+// Générique 0.1.5 — page /plugin/generique de Stash : mesures et lexique des tags.
 // Sans JSX ni construction : React de Stash par PluginApi. Rien n'est écrit dans Stash : les choix vont dans les
 // fichiers du plugin, par generique.py.
 (function () {
@@ -183,6 +183,7 @@
     return h("li", { className: l.valide ? "gen-validee" : "" },
       h("div", { className: "gen-en" }, h(Link, { to: `/tags/${l.id}` }, l.en), h("small", null, pluriel(l.scenes, "scène")),
         l.alerte ? pastille(l.alerte, "alerte") : null,
+        l.fusion ? pastille(`à fusionner avec ${l.fusion}`) : null,
         l.collisions.length ? pastille(`même nom que ${l.collisions.slice(0, 3).join(", ")}${l.collisions.length > 3 ? "…" : ""}`, "attention") : null),
       h("input", { type: "text", className: "form-control form-control-sm text-input", "aria-label": `Nom français de ${l.en}`, maxLength: 80,
         value: l.garder ? l.en : l.fr, disabled: l.garder, onChange: (e) => changer(l.id, { fr: e.target.value }) }),

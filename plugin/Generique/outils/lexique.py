@@ -129,21 +129,31 @@ def copier(lexique: dict) -> str:
     """Le lexique en texte, pour le relire ailleurs : « numéro | anglais | français | catégorie | scènes »."""
     lignes = sorted(((i, l) for i, l in lexique.items() if l.get("scenes") or l.get("fr")), key=lambda x: (-x[1]["scenes"], x[1]["en"].lower()))
     net = lambda x: str(x or "").replace("|", "/")
-    return "\n".join(" | ".join((i, net(l["en"]), net(l.get("fr")), net(l.get("categorie")), str(l["scenes"]) + (" validé" if l.get("valide") else "")))
+    return "\n".join(" | ".join((i, net(l["en"]), net(l.get("fr")), net(l.get("categorie")), str(l["scenes"]) + (" validé" if l.get("valide") else ""))
+                                + ((f"fusion : {net(l['fusion'])}",) if l.get("fusion") else ()))
                      for i, l in lignes)
 
 
 def coller(lexique: dict, texte: str) -> dict:
     """Reprend des lignes corrigées, comme propositions : rien n'est validé, et une ligne déjà validée ne change pas.
-    Français égal à l'anglais : le mot anglais est gardé. Le nom anglais doit correspondre au numéro."""
+    Français égal à l'anglais : le mot anglais est gardé. Le nom anglais doit correspondre au numéro ; « ? » à la place du
+    numéro : tag retrouvé par son nom exact. « fusion : X » en plus : à fusionner plus tard avec le tag X."""
+    par_nom: dict[str, list[str]] = defaultdict(list)
+    for i, l in lexique.items():
+        par_nom[l["en"]].append(i)
+        if normaliser(l["en"]) != l["en"]:
+            par_nom["~" + normaliser(l["en"])].append(i)
     bilan = {"reprises": 0, "validees": 0, "refusees": []}
     categories = {normaliser(c): c for c in CATEGORIES}
     for brute in str(texte or "").splitlines():
         p = [x.strip() for x in brute.strip().strip("`").split("|")]
-        if len(p) < 4 or not p[0].isdigit():
+        if len(p) < 4 or not (p[0].isdigit() or p[0] == "?"):
             if brute.strip().strip("`"):
                 bilan["refusees"].append(brute.strip()[:60])
             continue
+        if p[0] == "?":
+            trouves = par_nom.get(p[1]) or par_nom.get("~" + normaliser(p[1])) or []
+            p[0] = trouves[0] if len(trouves) == 1 else "?"
         l, fr, categorie = lexique.get(p[0]), " ".join(p[2].split())[:80], categories.get(normaliser(p[3]))
         if not l or normaliser(l["en"]) != normaliser(p[1]) or not fr or not categorie or MINEUR.search(fr) and fr != l["en"]:
             bilan["refusees"].append(" | ".join(p[:4])[:60])
@@ -153,6 +163,10 @@ def coller(lexique: dict, texte: str) -> dict:
             garder = normaliser(fr) == normaliser(l["en"])
             l.update(fr=l["en"] if garder else fr, garder=garder, categorie=categorie, source="main")
             l.pop("alerte", None)
+            l.pop("fusion", None)
+            fusion = next((x.split(":", 1)[1].strip()[:80] for x in p[4:] if x.lower().startswith("fusion") and ":" in x), "")
+            if fusion:
+                l["fusion"] = fusion
             bilan["reprises"] += 1
     return bilan
 

@@ -1,5 +1,8 @@
 # Changements
 
+## 0.1.5 — 01/01/2027
+- Lexique collé : « ? » à la place du numéro retrouve le tag par son nom exact ; « fusion : X » note un doublon à fusionner plus tard, affiché sur la ligne.
+
 ## 0.1.4 — 01/01/2027
 - Lexique : « Copier ou coller tout le lexique » pour le relire hors de la page ; les lignes collées redeviennent des propositions, une ligne validée ne change jamais.
 - Lexique de départ : registre cru, « Anal » laissé tel quel (fusion plus tard avec « Anal Sex »), « Suit » = Costume-cravate, « Costume » = Déguisement. Les propositions de départ non touchées se mettent à jour avec « Compléter les propositions ».

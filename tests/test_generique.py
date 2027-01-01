@@ -1,4 +1,4 @@
-"""Générique 0.1.4 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
+"""Générique 0.1.5 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
 
 import json
 import pathlib
@@ -415,3 +415,14 @@ def test_base_modifiee_rafraichit_ce_que_personne_n_a_touche():
                "2": {"en": "Big Cock", "fr": "Gros sexe", "garder": False, "categorie": "Physique", "source": "base", "scenes": 1, "valide": True}}
     assert lx.proposer_base([tag(1, "Big Dick"), tag(2, "Big Cock")], lexique, set()) == []
     assert (lexique["1"]["fr"], lexique["2"]["fr"]) == ("Grosse bite", "Gros sexe")
+
+
+def test_coller_sans_numero_et_fusions():
+    def l(en, **x): return {"en": en, "fr": "", "garder": False, "categorie": "", "scenes": 1, "valide": False, **x}
+    lexique = {"1": l("69"), "2": l("Male POV"), "3": l("Male - POV"), "4": l("Young (22–30)"), "5": l("Big Ass", fusion="Ancien")}
+    b = lx.coller(lexique, "? | 69 | 69 | Pratiques\n? | Male POV | Male POV | Technique | fusion : Male - POV\n? | Male - POV | Vue subjective | Technique\n"
+                  "? | young (22–30) | Jeune (22-30 ans) | Âge et type\n? | Absent | X | Lieu\n? | big ass | Gros cul | Physique\n? | male pov | X | Lieu")
+    assert b["reprises"] == 5 and len(b["refusees"]) == 2
+    assert lexique["1"]["garder"] and lexique["2"]["fusion"] == "Male - POV" and lexique["3"]["fr"] == "Vue subjective" and "fusion" not in lexique["5"]
+    assert lx.copier(lexique).count("| fusion : Male - POV") == 1
+    assert lx.coller(lexique, lx.copier(lexique))["reprises"] == 5 and lexique["2"]["fusion"] == "Male - POV"      # aller-retour
