@@ -1,4 +1,4 @@
-"""Générique 0.1.2 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
+"""Générique 0.1.3 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
 
 import json
 import pathlib
@@ -61,7 +61,6 @@ def test_classer(resultats, classe):
 
 def test_calcul_complet_sans_rien_ecrire(banc):
     faux, faire, dossier = banc
-    faux.modeles = ["qwen2.5:14b", "qwen2.5:7b"]
     assert faire("calculer") == {"output": {"message": "calcul terminé"}}
     d = faire("lire")["output"]
     s = d["resume"]["scenes"]
@@ -69,7 +68,7 @@ def test_calcul_complet_sans_rien_ecrire(banc):
     assert s["classes"] == {"exacte": 2, "visuelle": 1, "rien": 1, "sans_empreinte": 1}   # la 4 : sûre chez la 2e base
     assert {e["id"]: e["base"] for e in d["exemples"]} == {"2": "StashDB", "4": "ThePornDB", "3": "StashDB"}
     assert d["resume"]["performers"]["doublons"] == 1 and d["resume"]["groupes"]["vides"]["pochette"] == 1
-    assert d["essai"]["echantillon"] == 20
+    assert d["essai"]["echantillon"] == 51
     assert all(q.lstrip().startswith("query") for q in faux.recus)
     assert (dossier / "plugin_data" / "generique" / "mesures.json").exists()
     avant = sum("scrapeMultiScenes" in q for q in faux.recus)
@@ -98,12 +97,11 @@ def test_base_arretee_apres_trois_erreurs(banc):
 
 def test_essai_a_l_aveugle_votes_et_bilan(banc):
     faux, faire, _ = banc
-    faux.modeles = ["llama3:8b", "qwen2.5:14b", "qwen2.5:7b", "qwen2.5vl:7b"]                  # modèle retenu absent
     assert "calcul à blanc" in faire("essai_lancer")["error"]
     faire("calculer")
-    assert "60 traductions" in faire("essai_lancer")["output"]["message"]                  # 3 modèles, sans le modèle d'images
+    assert "40 traductions" in faire("essai_lancer")["output"]["message"]
     d = faire("lire")["output"]
-    assert d["en_attente"] == 60 and d["essai"]["bilan"] is None
+    assert d["en_attente"] == 40 and d["essai"]["bilan"] is None
     assert not any("modele" in v for f in d["essai"]["fiches"] for v in f["versions"])
     assert faire("relever")["output"]["reste"] == 0
     d = faire("lire")["output"]
@@ -143,7 +141,7 @@ def test_consigne_ne_donne_que_les_mots_presents():
 
 
 def test_modeles():
-    assert tr.modeles_de_texte(["qwen2.5:7b", "qwen2.5vl:7b", "nomic-embed-text", "qwen2.5:14b"]) == ["qwen2.5:14b", "qwen2.5:7b"]
+    assert tr.modeles_de_texte(["qwen2.5:7b", "qwen2.5vl:7b", "nomic-embed-text", "qwen2.5:14b", "translategemma:12b"]) == ["qwen2.5:14b", "qwen2.5:7b"]
 
 
 # --- lexique --------------------------------------------------------------------------------------------------
@@ -241,16 +239,6 @@ def test_tag_renomme_dans_stash_garde_son_travail(banc):
     assert (l["en"], l["fr"], l["valide"]) == ("BJ", "Pipe", False) and "Blowjob" in l["alerte"]
 
 
-def test_refaire_l_essai_garde_les_choix(banc):
-    faux, faire, _ = banc
-    faux.modeles = ["qwen2.5:14b", "qwen2.5:7b"]
-    faire("calculer"), faire("essai_lancer"), faire("relever")
-    f = faire("lire")["output"]["essai"]["fiches"][0]
-    faire("voter", id=f["id"], choix=f["versions"][1]["cle"])
-    faire("essai_lancer")
-    assert faire("lire")["output"]["essai"]["votes"] == {f["id"]: f["versions"][1]["cle"]}
-
-
 def test_calcul_en_erreur_dit_sur_la_page(banc, monkeypatch):
     _, faire, _ = banc
     monkeypatch.setattr(mesures, "REQ_TAGS", "query { inconnu }")
@@ -313,7 +301,6 @@ def test_violence_ajoutee_et_anglais_oublie():
 def test_reponses_vides_relues_sans_redemander_au_pc(banc):
     """Un essai fait en 0.1.0 : les réponses mal lues sont reprises chez stash-plex, les choix restent."""
     faux, faire, dossier = banc
-    faux.modeles = ["qwen2.5:14b", "qwen2.5:7b"]
     faire("calculer"), faire("essai_lancer"), faire("relever")
     d = Donnees(faux.connexion(dossier))
     essai = d.lire("essai", {})
@@ -336,20 +323,49 @@ def test_reponses_vides_relues_sans_redemander_au_pc(banc):
 
 # --- après le premier essai : un seul modèle, consigne réglée, textes neufs -----------------------------------
 
-def test_second_essai_modele_retenu_et_textes_neufs(banc):
+def test_essai_suivant_toujours_sur_des_textes_neufs(banc):
     faux, faire, _ = banc
     faire("calculer")
-    assert "20 traductions demandées au PC (20 résumés, 1 modèle)" in faire("essai_lancer")["output"]["message"]
-    assert {x["modele"] for x in faux.demandes.values()} == {"mistral-nemo:latest"}
-    faire("relever")
-    un = faire("lire")["output"]["essai"]
-    assert un["seul"] and {len(f["versions"]) for f in un["fiches"]} == {1}
-    faire("calculer"), faire("essai_lancer")
-    deux = {f["id"] for f in faire("lire")["output"]["essai"]["fiches"]}
-    assert len(deux) == 20 and not deux & {f["id"] for f in un["fiches"]}
-    faire("calculer"), faire("essai_lancer")                                                  # il ne reste que 11 textes neufs
-    trois = {f["id"] for f in faire("lire")["output"]["essai"]["fiches"]}
-    assert trois and not trois & (deux | {f["id"] for f in un["fiches"]})
+    vus = set()
+    for _ in range(2):                                        # sans nouveau calcul entre les deux
+        assert "40 traductions demandées au PC (20 résumés neufs, 2 modèles)" in faire("essai_lancer")["output"]["message"]
+        ids = {f["id"] for f in faire("lire")["output"]["essai"]["fiches"]}
+        assert len(ids) == 20 and not ids & vus
+        vus |= ids
+    assert "Calculer" in faire("essai_lancer")["error"]       # il ne reste que 11 textes
+    assert {f["id"] for f in faire("lire")["output"]["essai"]["fiches"]} == ids
+
+
+def test_modele_manquant_dit_quoi_taper(banc):
+    faux, faire, _ = banc
+    faire("calculer")
+    faux.modeles = ["mistral-nemo:latest", "qwen2.5:7b"]
+    assert "ollama pull translategemma:12b" in faire("essai_lancer")["error"] and not faux.demandes
+
+
+def test_forme_propre_au_traducteur(banc):
+    faux, faire, _ = banc
+    d = tr.demande("translategemma:12b", "Un titre", "The bottom waits.\n\nThe end.", lx.pour_traduire({}))
+    assert d["consigne"] == "" and not d["json"] and "bottom = passif" in d["texte"]
+    assert d["texte"].endswith("into French:\n\n\nUn titre\n\nThe bottom waits.\n\nThe end.")
+    assert tr.lire_texte("**Un titre**\n\nUn.\n\nDeux.", "t") == ("Un titre", "Un.\n\nDeux.")
+    assert tr.lire_texte("Un seul bloc", "t") == ("", "Un seul bloc") and tr.lire_texte("A\nB", "") == ("", "A\nB")
+    faire("calculer"), faire("essai_lancer"), faire("relever")
+    assert all(v["titre"] == "Titre traduit" and v["resume"] for f in faire("lire")["output"]["essai"]["fiches"] for v in f["versions"])
+
+
+def test_reveler_sans_voter(banc):
+    _, faire, _ = banc
+    assert "Aucun essai" in faire("reveler")["error"]
+    faire("calculer"), faire("essai_lancer"), faire("relever")
+    assert faire("lire")["output"]["essai"]["bilan"] is None
+    faire("reveler")
+    e = faire("lire")["output"]["essai"]
+    assert len(e["bilan"]) == 2 and all("modele" in v for f in e["fiches"] for v in f["versions"]) and not e["votes"]
+
+
+def test_majuscule_ne_cache_pas_un_mot_anglais():
+    assert tr.anglais_oublie("Oliver certainly does, Kelly too, straight up", "Oliver en a Certainly envie, Kelly aussi, straight", []) == ["certainly", "straight"]
 
 
 def test_version_affichee_est_celle_du_plugin(banc):

@@ -2,7 +2,6 @@
 Usage : python tests/ecran.py <node_modules avec react@17 react-dom@17 react-router-dom@5 bootstrap@4> <dossier des captures>"""
 
 import pathlib
-import re
 import sys
 import tempfile
 
@@ -30,7 +29,7 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name=
 
 def main():
     noms = ["Blowjob", "Oral Sex", "Twink", "Un nom de tag particulièrement long qui ne tient pas sur une ligne", "Gym", "Fellation"] + [f"Tag {i}" for i in range(70)]
-    faux = Faux([scene(i) for i in range(1, 9)] + [scene(i, lien=True, details=ANGLAIS * (1 + i % 3)) for i in range(20, 60)],
+    faux = Faux([scene(i) for i in range(1, 9)] + [scene(i, lien=True, details=ANGLAIS * (1 + i % 3)) for i in range(20, 80)],
                 [tag(i, n, 90 - i) for i, n in enumerate(noms, 1)])
     faux.bases[STASHDB] = {"1": [resultat("a", "OSHASH", "oshash1")], "2": [resultat("b", "PHASH", "phash2")],
                            "3": [resultat("c", "PHASH", "phash3", confirmations=1), resultat("d", "PHASH", "x")]}
@@ -50,6 +49,7 @@ def main():
         for nom, taille in (("pc", (1280, 900)), ("iphone", (390, 844))):
             p = nav.new_page(viewport={"width": taille[0], "height": taille[1]})
             erreurs = []
+            p.on("dialog", lambda x: x.accept())
             p.on("pageerror", lambda e: erreurs.append(str(e)))
             p.on("console", lambda m: m.type == "error" and "favicon" not in str(m.location) and erreurs.append(m.text))
 
@@ -63,12 +63,13 @@ def main():
             p.get_by_text("8 scènes sans lien").wait_for()
             voir("mesures")
             p.get_by_role("tab", name="Traductions").click()
-            p.get_by_role("button", name="Traduire vingt" if nom == "pc" else "Refaire").click()
-            p.get_by_role("button", name=re.compile("^Convient")).first.wait_for(timeout=20000)
+            p.get_by_role("button", name="Traduire vingt" if nom == "pc" else "Essayer vingt").click()
+            p.get_by_role("button", name="La meilleure").first.wait_for(timeout=20000)
+            p.get_by_role("button", name="Voir les modèles").wait_for(timeout=20000)
             voir("traductions")
             for i in range(20):
                 p.locator(".gen-versions").nth(i).get_by_role("button").first.click()
-                p.locator(".gen-versions").nth(i).get_by_role("button", name="Convient : noté").wait_for()
+                p.locator(".gen-versions").nth(i).get_by_role("button", name="Choisie").wait_for()
             p.get_by_text("Secondes par texte").wait_for()
             voir("bilan")
             p.get_by_role("tab", name="Lexique").click()

@@ -53,3 +53,5 @@
   .gen-lexique select { grid-column: 1; }
 }
 .gen-page .form-control:disabled { background: transparent; color: #a7b6c2; box-shadow: none; }
+.gen-table th { overflow-wrap: anywhere; }
+.gen-reveler { margin-bottom: 1rem; }

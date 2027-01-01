@@ -1,4 +1,4 @@
-// Générique 0.1.2 — page /plugin/generique de Stash : mesures, essai de traduction, lexique des tags.
+// Générique 0.1.3 — page /plugin/generique de Stash : mesures, essai de traduction, lexique des tags.
 // Sans JSX ni construction : React de Stash par PluginApi. Rien n'est écrit dans Stash : les choix vont dans les
 // fichiers du plugin, par generique.py.
 (function () {
@@ -144,15 +144,17 @@
     return h("div", null,
       h("div", { className: "gen-actions" },
         h("button", { className: "btn btn-primary", disabled: occupe || !essai.echantillon,
-          onClick: () => { if (!faits || window.confirm("Refaire l'essai ? Tes choix restent pour les textes et les modèles inchangés.")) lancer("essai_lancer"); } },
-          essai.nombre ? "Refaire l'essai" : "Traduire vingt résumés"),
-        h("span", null, essai.echantillon ? `${essai.echantillon} résumés choisis ; le PC doit être allumé.` : "Lance d'abord le calcul à blanc.")),
+          onClick: () => { if (!essai.nombre || window.confirm("Tirer vingt textes neufs ? L'essai affiché sera remplacé.")) lancer("essai_lancer"); } },
+          essai.nombre ? "Essayer vingt textes neufs" : "Traduire vingt résumés"),
+        h("span", null, essai.echantillon ? `${essai.neufs} textes neufs en réserve${essai.neufs < 20 ? " : clique d'abord sur Calculer" : " ; le PC doit être allumé"}.` : "Lance d'abord le calcul à blanc.")),
       essai.bilan ? h("section", { className: "gen-bloc gen-large" }, h("h4", null, "Résultat"),
         h("table", { className: "table table-sm gen-table" },
           h("thead", null, h("tr", null, ["Modèle", essai.seul ? "Convient" : "Préféré", "Avec un défaut", "Secondes par texte"].map((c) => h("th", { key: c }, c)))),
           h("tbody", null, essai.bilan.slice().sort((a, b) => b.prefere - a.prefere).map((b) => h("tr", { key: b.modele },
             h("th", { scope: "row" }, b.modele), h("td", null, b.prefere), h("td", null, `${b.avec_defaut} / ${b.faites}`), h("td", null, String(b.secondes).replace(".", ",")))))))
         : essai.nombre ? h("p", { className: "gen-note" }, essai.seul ? `${faits} avis sur ${essai.nombre}.` : `${faits} choix sur ${essai.nombre}. Les noms des modèles s'affichent à la fin, pour ne pas t'influencer.`) : null,
+      essai.nombre && !essai.bilan && essai.fiches.every((f) => f.versions.every((v) => v.etat))
+        ? h("button", { className: "btn btn-sm btn-secondary gen-reveler", disabled: occupe, onClick: () => lancer("reveler") }, "Voir les modèles sans voter") : null,
       essai.fiches.map((f, n) => h("section", { key: f.id, className: "gen-bloc gen-large" },
         h("h4", null, `${n + 1}. `, h(Link, { to: `/scenes/${f.id}` }, f.titre || `scène ${f.id}`), f.studio ? ` — ${f.studio}` : ""),
         h("details", null, h("summary", null, "Texte anglais"), h("p", { lang: "en", className: "gen-texte" }, f.texte)),

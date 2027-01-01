@@ -1,5 +1,11 @@
 # Changements
 
+## 0.1.3 — 01/01/2027
+- Essai à l'aveugle de mistral-nemo contre TranslateGemma 12B, un modèle fait pour traduire (sa propre consigne, réponse en texte simple). S'il manque sur le PC, la page donne la commande à taper.
+- « Essayer vingt textes neufs » : le calcul garde 200 résumés en réserve, et un essai ne reprend jamais un texte déjà montré. En 0.1.2, un essai lancé pendant le calcul reprenait les mêmes.
+- « Voir les modèles sans voter » : noms et temps par texte.
+- Contrôle des mots anglais : « Certainly » avec une majuscule et « straight » sont vus.
+
 ## 0.1.2 — 01/01/2027
 - Essai suivant avec le seul modèle mistral-nemo (meilleur sur 17 textes sur 20 au premier essai) ; les autres ne servent que s'il manque.
 - Consigne réécrite : registre cru, « bottom » = passif, « top » = actif, qui fait quoi à qui, jamais de violence ajoutée, aucun mot anglais, titres traduits sauf séries et noms. Jargon des résumés séparé des noms de tags.

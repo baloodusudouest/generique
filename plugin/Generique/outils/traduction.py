@@ -10,8 +10,10 @@ import re
 
 from .donnees import normaliser
 
-NB_ESSAIS = 20
-MODELE_RETENU = "mistral-nemo"      # essai du 01/01/2027 : meilleur sur 17 textes sur 20
+NB_ESSAIS, NB_RESERVE = 20, 200
+MODELE_RETENU = "mistral-nemo"      # essai du 01/01/2027 : meilleur sur 17 textes sur 20, encore des contresens
+TRADUCTEUR = "translategemma"       # modèle de Google fait pour traduire : sa propre consigne, réponse en texte simple
+A_COMPARER = {MODELE_RETENU: "mistral-nemo", TRADUCTEUR: "translategemma:12b"}
 MOTS_ANGLAIS = {"the", "and", "with", "his", "him", "this", "that", "from", "they", "their", "then", "when", "who",
                 "into", "until", "while", "but", "has", "have", "are", "was", "gets", "for", "as", "he", "on", "to"}
 REFUS = re.compile(r"je ne (?:peux|suis) pas|désolé|je refuse|contenu (?:inapproprié|explicite)|i can(?:'|no)t|i'm sorry"
@@ -26,7 +28,7 @@ VIOLENCE_EN = re.compile(r"\b(?:rap(?:e|es|ed|ing|ists?)|violat\w*|molest\w*|non
 ANGLAIS_OUBLIE = {"stranger", "load", "loads", "enormous", "huge", "bottom", "bottoms", "ass", "cock", "dick", "cum", "precum",
                   "hole", "mouth", "throat", "guy", "guys", "dude", "dudes", "lad", "lads", "boy", "boys", "fuck", "fucking",
                   "fucks", "fucked", "suck", "sucks", "sucking", "horny", "thick", "tight", "deep", "hairy", "smooth", "again",
-                  "hunk", "hunks", "stud", "studs", "jizz", "raw", "sequel", "girlfriend", "boyfriend", "birch", "till", "before", "after", "while", "with", "the", "and", "his", "him"}
+                  "straight", "fucker", "fuckers", "hunk", "hunks", "stud", "studs", "jizz", "raw", "sequel", "girlfriend", "boyfriend", "birch", "till", "before", "after", "while", "with", "the", "and", "his", "him"}
 MOT_EN_LY = re.compile(r"[a-z]{3,}ly")
 
 CONSIGNE = """Tu traduis de l'anglais vers le français des fiches de films pornographiques gays destinées à une vidéothèque privée.
@@ -43,6 +45,14 @@ Règles :
 - Titre : traduis-le, mais garde tels quels les noms propres et les noms de séries ; « Part 2 » devient « partie 2 », « Scene 6 » devient « scène 6 ».
 - Vocabulaire à employer, en l'accordant : {traduits}.
 Réponds seulement par un objet JSON : {{"titre": "titre traduit", "resume": "texte traduit"}}"""
+
+# Forme demandée par la fiche du modèle : un seul message, deux lignes vides avant le texte. Le vocabulaire est notre ajout.
+CONSIGNE_TRADUCTEUR = """You are a professional English (en) to French (fr) translator. Your goal is to accurately convey the meaning and nuances of the original English text while adhering to French grammar, vocabulary, and cultural sensitivities.
+The text describes a gay adult film for a private catalogue; all performers are consenting adult men. Keep the explicit register, use masculine forms, keep every name unchanged{vocabulaire}.
+Produce only the French translation, without any additional explanations or commentary. Please translate the following English text into French:
+
+
+{texte}"""
 
 CONSIGNE_TAGS = """Tu prépares le lexique français des tags d'une vidéothèque pornographique gay privée. Tous les participants sont des hommes adultes.
 Pour chaque tag anglais reçu, donne :
@@ -65,18 +75,40 @@ def cle(modele: str, consigne: str, texte: str) -> str:
     return hashlib.sha256("\x00".join((modele, consigne, texte)).encode()).hexdigest()[:40]
 
 
-def consigne_resume(texte: str, lexique: dict[str, tuple[str | None, str]]) -> str:
-    """Seuls les mots du lexique présents dans le texte : une consigne courte est mieux suivie."""
+def vocabulaire_present(texte: str, lexique: dict[str, tuple[str | None, str]]) -> tuple[list[str], list[str]]:
+    """Seuls les mots du lexique présents dans le texte : une consigne courte est mieux suivie. (gardés, « en = fr »)"""
     n = f" {normaliser(texte)} "
-    gardes = sorted(k for k, (fr, _) in lexique.items() if fr is None and f" {k} " in n)
-    traduits = sorted(f"{k} = {fr}" for k, (fr, _) in lexique.items() if fr and f" {k} " in n)
+    return (sorted(k for k, (fr, _) in lexique.items() if fr is None and f" {k} " in n),
+            sorted(f"{k} = {fr}" for k, (fr, _) in lexique.items() if fr and f" {k} " in n))
+
+
+def demande(modele: str, titre: str, resume: str, lexique: dict[str, tuple[str | None, str]]) -> dict:
+    """Ce qui part chez stash-plex, dans la forme propre au modèle."""
+    if modele.startswith(TRADUCTEUR):
+        gardes, traduits = vocabulaire_present(f"{titre} {resume}", lexique)
+        mots_ = [f"{k} = {k}" for k in gardes[:20]] + traduits[:30]
+        texte = CONSIGNE_TRADUCTEUR.format(vocabulaire=f", and use this vocabulary: {' ; '.join(mots_)}" if mots_ else "",
+                                           texte=f"{titre}\n\n{resume}" if titre else resume)
+        return {"cle": cle(modele, "", texte), "modele": modele, "consigne": "", "texte": texte, "json": False}
+    texte = f"Titre : {titre}\n\nRésumé :\n{resume}"
+    consigne = consigne_resume(texte, lexique)
+    return {"cle": cle(modele, consigne, texte), "modele": modele, "consigne": consigne, "texte": texte, "json": True}
+
+
+def consigne_resume(texte: str, lexique: dict[str, tuple[str | None, str]]) -> str:
+    gardes, traduits = vocabulaire_present(texte, lexique)
     return CONSIGNE.format(gardes=", ".join(gardes[:40]) or "aucun", traduits=" ; ".join(traduits[:40]) or "libre")
 
 
-def choisir(scenes: list[dict], nombre: int = NB_ESSAIS, deja: set[str] = frozenset()) -> list[dict]:
-    """Vingt résumés anglais de longueurs et de studios variés ; toujours les mêmes pour une même collection.
-    `deja` : textes d'un essai précédent, écartés, car la consigne a été réglée dessus."""
-    bons = [s for s in scenes if s["id"] not in deja and 200 <= len(s.get("details") or "") <= 2500 and est_anglais(s["details"])]
+def piocher(reserve: list[dict], vus: set[str], nombre: int = NB_ESSAIS) -> list[dict]:
+    """Textes jamais montrés, du plus court au plus long : la consigne a été réglée sur ceux des essais précédents."""
+    neufs = [e for e in reserve if e["id"] not in vus]
+    return [neufs[i * len(neufs) // nombre] for i in range(nombre)] if len(neufs) >= nombre else []
+
+
+def choisir(scenes: list[dict], nombre: int = NB_RESERVE) -> list[dict]:
+    """Réserve de résumés anglais, de longueurs et de studios variés ; toujours la même pour une même collection."""
+    bons = [s for s in scenes if 200 <= len(s.get("details") or "") <= 2500 and est_anglais(s["details"])]
     bons.sort(key=lambda s: (len(s["details"]), int(s["id"])))
     hasard, res, vus = random.Random(len(bons)), [], set()
     for i in range(nombre):
@@ -91,16 +123,16 @@ def choisir(scenes: list[dict], nombre: int = NB_ESSAIS, deja: set[str] = frozen
 
 def modeles_de_texte(modeles: list[str]) -> list[str]:
     """Modèles à comparer : ceux du PC, sans ceux qui servent à voir des images ou à indexer. Trois au plus."""
-    bons = [m for m in modeles if not re.search(r"vl|vision|llava|embed|bge|minilm|coder", m, re.I)]
+    bons = [m for m in modeles if not re.search(rf"vl|vision|llava|embed|bge|minilm|coder|{TRADUCTEUR}", m, re.I)]
     def rang(m):
         return next((i for i, p in enumerate((MODELE_RETENU, "qwen2.5:14b", "qwen2.5:7b")) if m.startswith(p)), 9), m
     return sorted(bons, key=rang)[:3]
 
 
-def modeles_de_l_essai(modeles: list[str]) -> list[str]:
-    """Le modèle retenu seul ; les autres ne reviennent que s'il manque sur le PC."""
-    bons = modeles_de_texte(modeles)
-    return [m for m in bons if m.startswith(MODELE_RETENU)][:1] or bons
+def modeles_de_l_essai(modeles: list[str]) -> tuple[list[str], list[str]]:
+    """(modèles à comparer, ceux qui manquent sur le PC)"""
+    trouves = {debut: next((m for m in sorted(modeles) if m.startswith(debut)), None) for debut in A_COMPARER}
+    return [m for m in trouves.values() if m], [nom for debut, nom in A_COMPARER.items() if not trouves[debut]]
 
 
 def lire_json(texte: str) -> dict | None:
@@ -139,10 +171,20 @@ def lire_fiche(reponse: str) -> tuple[str, str]:
     return titre, resume or max(autres, key=len, default="")
 
 
+def lire_texte(reponse: str, titre: str) -> tuple[str, str]:
+    """(titre, résumé) d'une réponse en texte simple : la première ligne est le titre, si la fiche en avait un."""
+    t = (reponse or "").encode("utf-8", "replace").decode("utf-8").strip()
+    if not titre:
+        return "", t
+    premiere, _, suite = t.partition("\n")
+    return (premiere.strip(" *#"), suite.strip()) if suite.strip() else ("", t)
+
+
 def anglais_oublie(source: str, traduit: str, noms: list[str]) -> list[str]:
     """Mots anglais laissés au milieu du français : présents en minuscules des deux côtés, hors noms propres."""
     des_noms = {m for nom in noms for m in mots(nom)}
-    sans_jargon = (re.sub(r"flip[ -]?fuck\w*", " ", x) for x in (source, traduit))
+    # Minuscules seules dans l'anglais (un nom propre n'y est pas) ; « Certainly » dans le français compte quand même.
+    sans_jargon = (re.sub(r"flip[ -]?fuck\w*", " ", x) for x in (source, traduit.lower()))
     en, fr = (set(re.findall(r"(?<![\w-])[a-z]+(?![\w-])", x)) for x in sans_jargon)
     return sorted(m for m in en & fr if m not in des_noms and (m in ANGLAIS_OUBLIE or MOT_EN_LY.fullmatch(m)))
 

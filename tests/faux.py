@@ -43,7 +43,7 @@ class Faux:
         self.recus: list[str] = []
         self.demandes: dict[str, dict] = {}
         self.ia = True
-        self.modeles = ["mistral-nemo:latest", "qwen2.5:14b", "qwen2.5:7b", "qwen2.5vl:7b"]
+        self.modeles = ["translategemma:12b", "mistral-nemo:latest", "qwen2.5:14b", "qwen2.5:7b", "qwen2.5vl:7b"]
         self.plugins = {"PlexSync": {"adresse": "", "jeton": "j"}, "Bobine": {"nom_tag_film": "Mon Film"}}
         self.operation = None                                  # pour la page : fonction(args) → sortie du script
         faux = self
@@ -135,4 +135,5 @@ class Faux:
         else:
             r = {"titre": "Titre traduit", "resume": ("Marco et son ami Luca sont au bord du lac quand la pluie commence. Ils courent jusqu'à la "
                  "cabane et attendent la fin de l'orage, puis Marco allume le feu pendant que Luca cherche des serviettes sèches. ") * 2}
-        return {"etat": "fait", "texte": json.dumps(r, ensure_ascii=False), "secondes": 12.5}
+        texte = json.dumps(r, ensure_ascii=False) if d["json"] else f"{r['titre']}\n\n{r['resume']}"
+        return {"etat": "fait", "texte": texte, "secondes": 12.5}

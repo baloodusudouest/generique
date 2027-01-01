@@ -1,6 +1,6 @@
 name: Générique
 description: Identifie les scènes et améliore tags, performers et studios (porno gay, résumés et tags en français). 0.1 = mesures seulement, n'écrit rien dans Stash. Page « Générique » dans la barre de Stash.
-version: 0.1.2
+version: 0.1.3
 url: https://github.com/baloodusudouest/generique
 exec:
   - python3
