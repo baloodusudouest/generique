@@ -1,0 +1,249 @@
+"""Générique 0.1.0 (étape 0b) : mesures, essai de traduction et lexique des tags. N'écrit rien dans Stash.
+
+Bibliothèque standard seule : le script tourne dans le conteneur de Stash, qui le lance avec un JSON sur l'entrée
+standard : {"server_connection": {...}, "args": {"mode": …}}."""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from outils import empreintes, lexique as lx, mesures, traduction as tr  # noqa: E402
+from outils.donnees import Donnees, maintenant, normaliser  # noqa: E402
+from outils.lexique_base import CATEGORIES  # noqa: E402
+from outils.stash import Injoignable, Refus, Relais, Stash, journal, progression  # noqa: E402
+
+VERSION = "0.1.0"
+
+
+def relais_de(stash: Stash) -> tuple[Relais, dict]:
+    reglages = stash.reglages_des_plugins()
+    return Relais(reglages.get("PlexSync") or {}), reglages
+
+
+def noms_reserves(reglages: dict) -> set[str]:
+    b = reglages.get("Bobine") or {}
+    return {normaliser(str(b[k])) for k in ("nom_tag_film", "nom_tag_scenes", "nom_tag_collection") if b.get(k)}
+
+
+def calculer(stash: Stash, d: Donnees, args: dict) -> dict:
+    """Stash termine « normalement » une tâche en erreur : l'état est noté ici pour que la page le dise."""
+    d.ecrire("calcul", {"etat": "en cours", "date": maintenant()})
+    try:
+        res = _calculer(stash, d)
+    except Exception as e:
+        d.ecrire("calcul", {"etat": "erreur", "date": maintenant(), "erreur": f"{type(e).__name__} : {str(e)[:300]}"})
+        raise
+    d.ecrire("calcul", {"etat": "fini", "date": maintenant()})
+    return res
+
+
+def _calculer(stash: Stash, d: Donnees) -> dict:
+    journal("i", f"Générique {VERSION} : calcul à blanc, rien n'est écrit dans Stash")
+    scenes = mesures.lire_scenes(stash, lambda f: progression(0.3 * f))
+    tags = stash.requete(mesures.REQ_TAGS)["findTags"]["tags"]
+    studios = stash.requete(mesures.REQ_STUDIOS)["findStudios"]["studios"]
+    performers = stash.requete(mesures.REQ_PERFORMERS)["findPerformers"]["performers"]
+    groupes = stash.requete(mesures.REQ_GROUPES)["findGroups"]["groups"]
+    cache = d.lire("empreintes", {})
+    non_liees = [s for s in scenes if not s.get("stash_ids")]
+    ids = {s["id"] for s in non_liees}
+
+    def garder():
+        d.ecrire("empreintes", {k: v for k, v in cache.items() if k.rsplit("|", 1)[-1] in ids})
+    try:
+        trouves, etats = empreintes.chercher(stash, non_liees, cache, lambda f: progression(0.35 + 0.6 * f), garder=garder)
+    finally:
+        garder()
+    resume = mesures.resumer(scenes, tags, studios, performers, groupes, trouves, etats)
+    d.ecrire("mesures", {"version": VERSION, "resume": resume, "exemples": mesures.exemples(scenes, trouves)})
+    d.ecrire("echantillon", [{"id": s["id"], "titre": s.get("title") or "", "texte": s["details"],
+                              "studio": (s.get("studio") or {}).get("name") or "",
+                              "noms": [p["name"] for p in s.get("performers") or []]} for s in tr.choisir(scenes)])
+    progression(1)
+    c = resume["scenes"]["classes"]
+    journal("i", f"Générique : {len(scenes)} scènes, {len(non_liees)} sans lien — exactes {c.get('exacte', 0)}, "
+                 f"visuelles sûres {c.get('visuelle', 0)}, à voir {c.get('a_voir', 0)}, rien {c.get('rien', 0)}, "
+                 f"sans empreinte {c.get('sans_empreinte', 0)}, non vérifiées {c.get('non_verifiee', 0)}")
+    return {"message": "calcul terminé"}
+
+
+def essai_lancer(stash: Stash, d: Donnees, args: dict) -> dict:
+    echantillon = d.lire("echantillon", [])
+    if not echantillon:
+        raise Refus("Aucun résumé à essayer : lance d'abord le calcul à blanc.")
+    relais, _ = relais_de(stash)
+    etat = relais.etat()
+    modeles = tr.modeles_de_texte(etat.get("modeles") or [])
+    if not modeles:
+        raise Refus("L'IA du PC ne répond pas ou n'a aucun modèle de texte : allume le PC, puis relance l'essai.")
+    vocabulaire = lx.pour_traduire(d.lire("lexique", {}))
+    demandes, fiches = [], []
+    for e in echantillon:
+        texte = f"Titre : {e['titre']}\n\nRésumé :\n{e['texte']}"
+        consigne = tr.consigne_resume(texte, vocabulaire)
+        ordre = list(modeles)
+        random.Random(e["id"]).shuffle(ordre)                 # lu sans savoir quel modèle a écrit quoi
+        fiches.append({**e, "versions": [{"modele": m, "cle": tr.cle(m, consigne, texte)} for m in ordre]})
+        demandes += [{"cle": tr.cle(m, consigne, texte), "modele": m, "consigne": consigne, "texte": texte, "json": True}
+                     for m in modeles]
+    relais.deposer(demandes)
+    with d.verrou():
+        avant = d.lire("essai", {}).get("votes") or {}
+        cles = {f["id"]: {v["cle"] for v in f["versions"]} for f in fiches}
+        votes = {i: c for i, c in avant.items() if c in cles.get(i, ())}       # même texte, même modèle : le choix tient
+        d.ecrire("essai", {"date": maintenant(), "modeles": modeles, "fiches": fiches, "votes": votes})
+    return {"message": f"{len(demandes)} traductions demandées au PC ({len(echantillon)} résumés, {len(modeles)} modèles)"}
+
+
+def lexique_proposer(stash: Stash, d: Donnees, args: dict) -> dict:
+    tags = stash.requete(mesures.REQ_TAGS)["findTags"]["tags"]
+    relais, reglages = relais_de(stash)
+    with d.verrou():
+        lexique = d.lire("lexique", {})
+        reste = lx.proposer_base(tags, lexique, noms_reserves(reglages))
+        d.ecrire("lexique", lexique)
+    message = f"{sum(1 for l in lexique.values() if l.get('fr'))} tags proposés par le lexique de départ"
+    if not reste:
+        return {"message": message}
+    modeles = tr.modeles_de_texte(relais.etat().get("modeles") or [])
+    if not modeles:
+        raise Refus(f"{message}. Pour les {len(reste)} autres, l'IA du PC ne répond pas : allume le PC, puis recommence.")
+    with d.verrou():
+        numero = d.lire("lexique_essais", 0) + 1                  # une réponse illisible n'est pas rendue une seconde fois
+        d.ecrire("lexique_essais", numero)
+    demandes = lx.demandes(reste, modeles[0], numero)
+    relais.deposer([{k: v for k, v in x.items() if k != "ids"} for x in demandes])
+    with d.verrou():
+        d.ecrire("lexique_attente", [{"cle": x["cle"], "ids": x["ids"]} for x in demandes])
+    return {"message": f"{message} ; {len(reste)} demandés au PC ({modeles[0]})"}
+
+
+PERDUE = {"etat": "echec", "texte": "demande perdue par stash-plex : à relancer", "secondes": 0}
+
+
+def relever(stash: Stash, d: Donnees, args: dict) -> dict:
+    """Va chercher chez stash-plex les traductions terminées."""
+    with d.verrou():
+        essai, attente = d.lire("essai", {}), d.lire("lexique_attente", [])
+        a_lire = [v["cle"] for f in essai.get("fiches") or [] for v in f["versions"] if "etat" not in v]
+        a_lire += [x["cle"] for x in attente]
+        if not a_lire:
+            return {"reste": 0}
+        res = relais_de(stash)[0].resultats(a_lire)
+        for f in essai.get("fiches") or []:
+            for v in f["versions"]:
+                r = res.get(v["cle"]) or PERDUE
+                if "etat" in v or r["etat"] == "attente":
+                    continue
+                v.update(etat=r["etat"], secondes=r["secondes"])
+                if r["etat"] == "fait":
+                    j = tr.lire_json(r["texte"]) or {}
+                    v["titre"], v["resume"] = str(j.get("titre") or ""), str(j.get("resume") or "")
+                    v["defauts"] = tr.controler(f["texte"], v["resume"], f["noms"])
+                else:
+                    v["titre"], v["resume"], v["defauts"] = "", "", [r["texte"] or "échec"]
+        if essai:
+            d.ecrire("essai", essai)
+        if attente:
+            lexique, encore = d.lire("lexique", {}), []
+            for x in attente:
+                r = res.get(x["cle"]) or PERDUE
+                if r["etat"] == "fait":
+                    lx.recevoir(lexique, x["ids"], r["texte"])
+                elif r["etat"] == "attente":
+                    encore.append(x)
+            d.ecrire("lexique", lexique)
+            d.ecrire("lexique_attente", encore)
+            attente = encore
+    return {"reste": sum(1 for f in essai.get("fiches") or [] for v in f["versions"] if "etat" not in v) + len(attente)}
+
+
+def voter(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        essai = d.lire("essai", {})
+        fiche = next((f for f in essai.get("fiches") or [] if f["id"] == str(args.get("id"))), None)
+        if not fiche:
+            raise Refus("Cet essai n'existe plus : recharge la page.")
+        choix = str(args.get("choix"))
+        if choix != "aucune" and choix not in {v["cle"] for v in fiche["versions"]}:
+            raise Refus("Choix inconnu.")
+        essai["votes"][fiche["id"]] = choix
+        d.ecrire("essai", essai)
+    return {"message": "choix enregistré"}
+
+
+def bilan(essai: dict) -> list[dict]:
+    """Par modèle : préféré, défauts vus par les contrôles, temps moyen."""
+    res = {m: {"modele": m, "prefere": 0, "avec_defaut": 0, "faites": 0, "secondes": 0.0} for m in essai.get("modeles") or []}
+    for f in essai.get("fiches") or []:
+        for v in f["versions"]:
+            b = res[v["modele"]]
+            if v.get("etat"):
+                b["faites"] += 1
+                b["secondes"] += v.get("secondes") or 0
+                b["avec_defaut"] += bool(v.get("defauts"))
+            b["prefere"] += (essai.get("votes") or {}).get(f["id"]) == v["cle"]
+    return [{**b, "secondes": round(b["secondes"] / max(1, b["faites"]), 1)} for b in res.values()]
+
+
+def lexique_enregistrer(stash: Stash, d: Donnees, args: dict) -> dict:
+    lignes = args.get("lignes")
+    if isinstance(lignes, str):
+        lignes = json.loads(lignes)
+    with d.verrou():
+        lexique = d.lire("lexique", {})
+        n = lx.enregistrer(lexique, lignes)
+        d.ecrire("lexique", lexique)
+    return {"message": f"{n} ligne{'s' if n > 1 else ''} enregistrée{'s' if n > 1 else ''}"}
+
+
+def lire(stash: Stash, d: Donnees, args: dict) -> dict:
+    """Tout ce que montre la page."""
+    lexique = d.lire("lexique", {})
+    tags = stash.requete(mesures.REQ_TAGS)["findTags"]["tags"] if lexique else []
+    heurts = lx.collisions(lexique, tags)
+    essai = d.lire("essai", {})
+    votes = essai.get("votes") or {}
+    tout_vote = bool(essai.get("fiches")) and len(votes) >= len(essai["fiches"])
+    return {
+        "version": VERSION, "calcul": d.lire("calcul", None), **d.lire("mesures", {"resume": None, "exemples": []}),
+        "essai": {"date": essai.get("date"), "votes": votes, "nombre": len(essai.get("fiches") or []),
+                  "echantillon": len(d.lire("echantillon", [])),
+                  "fiches": [{**f, "versions": [{k: x for k, x in v.items() if k != "modele" or tout_vote}
+                                                for v in f["versions"]]} for f in essai.get("fiches") or []],
+                  "bilan": bilan(essai) if tout_vote else None},
+        "lexique": sorted(({"id": i, **l, "collisions": heurts.get(i) or []} for i, l in lexique.items()),
+                          key=lambda l: (-l["scenes"], l["en"].lower())),
+        "categories": CATEGORIES,
+        "en_attente": sum(1 for f in essai.get("fiches") or [] for v in f["versions"] if "etat" not in v)
+        + len(d.lire("lexique_attente", [])),
+    }
+
+
+MODES = {"calculer": calculer, "lire": lire, "essai_lancer": essai_lancer, "relever": relever, "voter": voter,
+         "lexique_proposer": lexique_proposer, "lexique_enregistrer": lexique_enregistrer}
+
+
+def principal(entree: dict) -> dict:
+    args = entree.get("args") or {}
+    mode = args.get("mode") or "calculer"
+    connexion = entree.get("server_connection") or {}
+    if mode not in MODES:
+        return {"error": f"opération inconnue : {mode}"}
+    try:
+        return {"output": MODES[mode](Stash(connexion), Donnees(connexion), args)}
+    except Refus as e:
+        journal("w", f"Générique : {e}")
+        return {"error": str(e)}
+    except Injoignable as e:
+        journal("e", f"Générique : Stash en erreur — {e}")
+        return {"error": f"Stash en erreur : {e}"}
+
+
+if __name__ == "__main__":
+    print(json.dumps(principal(json.loads(sys.stdin.read() or "{}")), ensure_ascii=False))

@@ -1,0 +1,138 @@
+"""Faux Stash et faux relais stash-plex, sur un vrai petit serveur HTTP. Données inventées (dépôt public)."""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+STASHDB, TPDB = "https://stashdb.org/graphql", "https://theporndb.net/graphql"
+ANGLAIS = ("Marco and his friend Luca are at the lake when the rain starts. They run to the cabin and wait for the storm to pass, "
+           "and then Marco lights the fire while Luca looks for dry towels. The two men talk for hours about the old boat, the "
+           "neighbours and the long winter that is coming, until the sun is back over the water. ")
+
+
+def scene(i, lien=False, emp=(("oshash", None), ("phash", None)), **autres):
+    i = str(i)
+    return {"id": i, "title": f"Titre {i}", "date": "2024-05-06", "details": "", "urls": [], "paths": {"screenshot": None},
+            "studio": {"id": str(int(i) % 7 + 1), "name": f"Studio {int(i) % 7 + 1}"},
+            "performers": [{"id": "1", "name": "Marco Inventé"}], "tags": [{"id": "1"}],
+            "stash_ids": [{"endpoint": STASHDB, "stash_id": f"lien-{i}"}] if lien else [],
+            "files": [{"basename": f"f{i}.mp4", "duration": 1200.0,
+                       "fingerprints": [{"type": t, "value": v or f"{t}{i}"} for t, v in emp]}], **autres}
+
+
+def resultat(rid, algo, hash_, duree=1200, confirmations=5, **autres):
+    return {"title": f"Trouvé {rid}", "date": "2024-05-06", "remote_site_id": rid, "duration": duree,
+            "studio": {"name": "Studio Trouvé"},
+            "fingerprints": [{"algorithm": algo, "hash": hash_, "duration": duree, "submissions": confirmations}], **autres}
+
+
+def tag(i, nom, scenes=3, alias=()):
+    return {"id": str(i), "name": nom, "description": "", "aliases": list(alias), "image_path": "x?default=true",
+            "scene_count": scenes, "stash_ids": [], "parents": []}
+
+
+class Faux:
+    def __init__(self, scenes=(), tags=(), studios=(), performers=(), groupes=()):
+        self.scenes, self.tags = list(scenes), list(tags)
+        self.studios, self.performers, self.groupes = list(studios), list(performers), list(groupes)
+        self.bases = {STASHDB: {}, TPDB: {}}                   # base → {scène : résultats}
+        self.bases_en_panne: set[str] = set()
+        self.recus: list[str] = []
+        self.demandes: dict[str, dict] = {}
+        self.ia = True
+        self.modeles = ["mistral-nemo:latest", "qwen2.5:14b", "qwen2.5:7b", "qwen2.5vl:7b"]
+        self.plugins = {"PlexSync": {"adresse": "", "jeton": "j"}, "Bobine": {"nom_tag_film": "Mon Film"}}
+        self.operation = None                                  # pour la page : fonction(args) → sortie du script
+        faux = self
+
+        class Porte(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def rendre(self, code, corps, type_="application/json"):
+                octets = corps if isinstance(corps, bytes) else json.dumps(corps).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", type_)
+                self.send_header("Content-Length", str(len(octets)))
+                self.end_headers()
+                self.wfile.write(octets)
+
+            def do_GET(self):
+                if self.path == "/traduire/etat":
+                    return self.relais({})
+                code, corps, type_ = faux.fichier(self.path)
+                self.rendre(code, corps, type_)
+
+            def do_POST(self):
+                corps = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
+                if self.path.startswith("/traduire"):
+                    return self.relais(corps)
+                faux.recus.append(corps["query"])
+                self.rendre(200, faux.graphql(corps["query"], corps.get("variables") or {}))
+
+            def relais(self, corps):
+                if self.headers.get("X-Stash-Plex-Jeton") != "j":
+                    return self.rendre(403, {"detail": "jeton refusé"})
+                self.rendre(200, faux.relais(self.path, corps))
+
+        self.serveur = ThreadingHTTPServer(("127.0.0.1", 0), Porte)
+        self.port = self.serveur.server_port
+        self.plugins["PlexSync"]["adresse"] = f"http://127.0.0.1:{self.port}"
+        threading.Thread(target=self.serveur.serve_forever, daemon=True).start()
+
+    def fichier(self, chemin):
+        return 404, b"", "text/plain"
+
+    def connexion(self, dossier):
+        return {"Scheme": "http", "Host": "0.0.0.0", "Port": self.port, "Dir": str(dossier)}
+
+    def graphql(self, q, v):
+        if "scrapeMultiScenes" in q:
+            if v["e"] in self.bases_en_panne:
+                return {"errors": [{"message": "base en panne"}]}
+            return {"data": {"scrapeMultiScenes": [self.bases[v["e"]].get(i, []) for i in v["ids"]]}}
+        if "stashBoxes" in q:
+            assert "api_key" not in q
+            return {"data": {"configuration": {"general": {"stashBoxes": [
+                {"name": "ThePornDB", "endpoint": TPDB}, {"name": "StashDB", "endpoint": STASHDB}]}}}}
+        if "configuration { plugins" in q:
+            return {"data": {"configuration": {"plugins": self.plugins}}}
+        if "findScenes" in q:
+            d = (v["p"] - 1) * v["n"]
+            return {"data": {"findScenes": {"count": len(self.scenes), "scenes": self.scenes[d:d + v["n"]]}}}
+        for champ, liste in (("findTags", "tags"), ("findStudios", "studios"), ("findPerformers", "performers"), ("findGroups", "groups")):
+            if champ in q:
+                return {"data": {champ: {liste: self.groupes if liste == "groups" else getattr(self, liste)}}}
+        if "runPluginOperation" in q:
+            return {"data": {"runPluginOperation": self.operation(v["a"])}}
+        if "runPluginTask" in q:
+            self.operation({"mode": "calculer"})
+            return {"data": {"runPluginTask": "1"}}
+        if "findJob" in q:
+            return {"data": {"findJob": {"status": "FINISHED", "progress": 1, "error": None}}}
+        return {"errors": [{"message": "requête inconnue"}]}
+
+    def relais(self, chemin, corps):
+        if chemin == "/traduire/etat":
+            return {"modeles": self.modeles if self.ia else [], "ia_joignable": self.ia}
+        if chemin == "/traduire":
+            for d in corps["demandes"]:
+                assert re.fullmatch(r"[0-9a-f]{16,64}", d["cle"]) and 0 < len(d["texte"]) <= 12000 and len(d["consigne"]) <= 12000
+                self.demandes[d["cle"]] = d
+            return {"deposees": len(corps["demandes"])}
+        return {"resultats": {c: self.repondre(self.demandes[c]) for c in corps["cles"] if c in self.demandes}}
+
+    def repondre(self, d):
+        if not self.ia:
+            return {"etat": "attente", "texte": "", "secondes": 0}
+        if "lexique" in d["consigne"][:60]:
+            r = {"tags": [{"en": n, "fr": f"français {n.lower()}", "garder": n == "Gardé", "categorie": "Lieu"} for n in d["texte"].split("\n")]}
+        else:
+            r = {"titre": "Titre traduit", "resume": ("Marco et son ami Luca sont au bord du lac quand la pluie commence. Ils courent jusqu'à la "
+                 "cabane et attendent la fin de l'orage, puis Marco allume le feu pendant que Luca cherche des serviettes sèches. ") * 2}
+        return {"etat": "fait", "texte": json.dumps(r, ensure_ascii=False), "secondes": 12.5}

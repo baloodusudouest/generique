@@ -1,0 +1,93 @@
+"""Page Générique dans un vrai navigateur, sur un faux Stash : PC et iPhone, aucune erreur ni débordement.
+Usage : python tests/ecran.py <node_modules avec react@17 react-dom@17 react-router-dom@5 bootstrap@4> <dossier des captures>"""
+
+import pathlib
+import sys
+import tempfile
+
+ICI = pathlib.Path(__file__).parent
+PLUGIN = ICI.parent / "plugin" / "Generique"
+sys.path[:0] = [str(PLUGIN), str(ICI)]
+
+import generique  # noqa: E402
+from faux import ANGLAIS, STASHDB, Faux, resultat, scene, tag  # noqa: E402
+from outils import empreintes  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+MODULES, SORTIE = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+empreintes.time.sleep = lambda s: None
+PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base href="/">
+<link rel="stylesheet" href="/m/bootstrap/dist/css/bootstrap.min.css"><link rel="stylesheet" href="/p/generique.css">
+<style>body{background:#202b33;color:#f5f8fa}a{color:#48aff0}.nav-tabs{border-color:#394b59}.text-input,.input-control{background:#30404d;color:#f5f8fa;border:0}</style></head>
+<body><nav id="barre"></nav><div id="racine"></div>
+<script src="/m/react/umd/react.production.min.js"></script><script src="/m/react-dom/umd/react-dom.production.min.js"></script>
+<script src="/m/react-router-dom/umd/react-router-dom.min.js"></script>
+<script>window.PluginApi={React,libraries:{ReactRouterDOM},register:{route:(r,C)=>{window.P=C}},patch:{before:(n,f)=>{window.N=f}}}</script>
+<script src="/p/generique.js"></script>
+<script>const R=ReactRouterDOM;ReactDOM.render(React.createElement(R.MemoryRouter,null,React.createElement("div",{className:"d-flex justify-content-end"},N({})[0].children),React.createElement(P)),document.getElementById("racine"))</script></body></html>"""
+
+
+def main():
+    noms = ["Blowjob", "Oral Sex", "Twink", "Un nom de tag particulièrement long qui ne tient pas sur une ligne", "Gym", "Fellation"] + [f"Tag {i}" for i in range(70)]
+    faux = Faux([scene(i) for i in range(1, 9)] + [scene(i, lien=True, details=ANGLAIS * (1 + i % 3)) for i in range(20, 60)],
+                [tag(i, n, 90 - i) for i, n in enumerate(noms, 1)])
+    faux.bases[STASHDB] = {"1": [resultat("a", "OSHASH", "oshash1")], "2": [resultat("b", "PHASH", "phash2")],
+                           "3": [resultat("c", "PHASH", "phash3", confirmations=1), resultat("d", "PHASH", "x")]}
+    with tempfile.TemporaryDirectory() as dossier, sync_playwright() as pw:
+        faux.operation = lambda a: generique.principal({"server_connection": faux.connexion(dossier), "args": a}).get("output") \
+            or {"error": "refusé"}
+
+        def fichier(chemin):
+            if chemin == "/":
+                return 200, PAGE.encode(), "text/html; charset=utf-8"
+            f = MODULES / chemin[3:] if chemin.startswith("/m/") else PLUGIN / chemin[3:] if chemin.startswith("/p/") else None
+            if not f or not f.is_file():
+                return 404, b"", "text/plain"
+            return 200, f.read_bytes(), "text/css" if f.suffix == ".css" else "text/javascript"
+        faux.fichier = fichier
+        nav = pw.chromium.launch()
+        for nom, taille in (("pc", (1280, 900)), ("iphone", (390, 844))):
+            p = nav.new_page(viewport={"width": taille[0], "height": taille[1]})
+            erreurs = []
+            p.on("pageerror", lambda e: erreurs.append(str(e)))
+            p.on("console", lambda m: m.type == "error" and "favicon" not in str(m.location) and erreurs.append(m.text))
+
+            def voir(quoi):
+                p.wait_for_timeout(300)
+                large = p.evaluate("document.documentElement.scrollWidth - innerWidth")
+                assert large <= 0, f"{nom} {quoi} : débordement de {large} px"
+                p.screenshot(path=str(SORTIE / f"{nom}-{quoi}.png"), full_page=True)
+            p.goto(f"http://127.0.0.1:{faux.port}/")
+            p.get_by_role("button", name="Calculer").click()
+            p.get_by_text("8 scènes sans lien").wait_for()
+            voir("mesures")
+            p.get_by_role("tab", name="Traductions").click()
+            p.get_by_role("button", name="Traduire vingt" if nom == "pc" else "Refaire").click()
+            p.get_by_role("button", name="La meilleure").first.wait_for(timeout=20000)
+            voir("traductions")
+            for i in range(20):
+                p.locator(".gen-versions").nth(i).get_by_role("button").first.click()
+                p.locator(".gen-versions").nth(i).get_by_role("button", name="Choisie").wait_for()
+            p.get_by_text("Secondes par texte").wait_for()
+            voir("bilan")
+            p.get_by_role("tab", name="Lexique").click()
+            if nom == "pc":
+                p.get_by_role("button", name="Proposer le lexique").click()
+                p.wait_for_timeout(5000)
+            voir("lexique")
+            if nom == "pc":
+                champ = p.get_by_label("Nom français de Gym")
+                champ.fill("Salle de sport !")
+                champ.locator("xpath=ancestor::li").get_by_role("button", name="Valider").click()
+                p.get_by_role("button", name="Validés (1)").click()
+                assert p.get_by_label("Nom français de Gym").input_value() == "Salle de sport !"
+                p.get_by_role("button", name="Même nom").click()
+                voir("collisions")
+            assert not erreurs, erreurs
+            p.close()
+        nav.close()
+    faux.serveur.shutdown()
+    print("page : PC et iPhone, aucune erreur, aucun débordement")
+
+
+main()

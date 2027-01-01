@@ -1,0 +1,277 @@
+"""Générique 0.1.0 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
+
+import json
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+RACINE = pathlib.Path(__file__).parent.parent / "plugin" / "Generique"
+sys.path[:0] = [str(RACINE), str(pathlib.Path(__file__).parent)]
+
+import generique  # noqa: E402
+from faux import ANGLAIS, STASHDB, TPDB, Faux, resultat, scene, tag  # noqa: E402
+from outils import empreintes, lexique as lx, mesures, traduction as tr  # noqa: E402
+
+
+@pytest.fixture
+def banc(tmp_path, monkeypatch):
+    monkeypatch.setattr(empreintes.time, "sleep", lambda s: None)
+    faux = Faux(
+        [scene(1, lien=True, details=ANGLAIS), scene(2), scene(3), scene(4), scene(5), scene(6, emp=())]
+        + [scene(i, lien=True, details=ANGLAIS * (1 + i % 4)) for i in range(10, 60)],
+        [tag(1, "Blowjob", 40), tag(2, "Oral Sex", 3), tag(3, "Twink", 9), tag(4, "Rareté", 2), tag(5, "Gardé", 1),
+         tag(6, "Bobine : Film", 30), tag(7, "Mon Film", 30), tag(8, "Inutilisé", 0)],
+        [{"id": "1", "name": "Studio Un", "aliases": [], "urls": [], "details": "", "image_path": None, "scene_count": 3,
+          "stash_ids": [], "parent_studio": None, "child_studios": []}],
+        [{"id": str(i), "name": n, "disambiguation": "", "alias_list": a, "urls": [], "birthdate": None, "country": None, "details": "",
+          "image_path": "p", "scene_count": 2, "stash_ids": []} for i, n, a in ((1, "Marco Inventé", []), (2, "M. I.", ["Marco Invente"]))],
+        [{"id": "1", "synopsis": "", "front_image_path": None, "date": None, "studio": None}])
+    faux.bases[STASHDB] = {"2": [resultat("a", "OSHASH", "oshash2")], "3": [resultat("b", "PHASH", "phash3")],
+                           "4": [resultat("c", "PHASH", "phash4", confirmations=1)]}
+    faux.bases[TPDB] = {"4": [resultat("d", "OSHASH", "oshash4")]}
+
+    def faire(mode, **args):
+        return generique.principal({"server_connection": faux.connexion(tmp_path), "args": {"mode": mode, **args}})
+    yield faux, faire, tmp_path
+    faux.serveur.shutdown()
+
+
+# --- empreintes ---------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("resultats,classe", [
+    ([], "rien"),
+    ([resultat("a", "MD5", "x")], "a_voir"),                                            # autre empreinte (PHASH voisin)
+    ([resultat("a", "OSHASH", "oshash1")], "exacte"),
+    ([resultat("a", "OSHASH", "oshash1", duree=300)], "a_voir"),                        # durée incompatible
+    ([resultat("a", "OSHASH", "oshash1"), resultat("b", "PHASH", "phash1")], "a_voir"),   # deux scènes crédibles
+    ([resultat("a", "OSHASH", "oshash1"), resultat("b", "PHASH", "phash1", confirmations=1)], "exacte"),
+    ([resultat("a", "OSHASH", "oshash1"), resultat("b", "OSHASH", "oshash1")], "a_voir"),
+    ([resultat("a", "PHASH", "phash1")], "visuelle"),
+    ([resultat("a", "PHASH", "phash1", confirmations=1)], "a_voir"),
+    ([resultat("a", "PHASH", "phash1", duree=1300)], "a_voir"),
+    ([resultat("a", "PHASH", "phash1"), resultat("b", "PHASH", "autre")], "a_voir"),
+    ([resultat("a", "PHASH", "phash1"), resultat("a", "PHASH", "phash1")], "visuelle"),  # même fiche rendue deux fois
+])
+def test_classer(resultats, classe):
+    assert empreintes.classer(scene(1), resultats)[0] == classe
+
+
+def test_calcul_complet_sans_rien_ecrire(banc):
+    faux, faire, dossier = banc
+    assert faire("calculer") == {"output": {"message": "calcul terminé"}}
+    d = faire("lire")["output"]
+    s = d["resume"]["scenes"]
+    assert (s["total"], s["liees"], s["non_liees"]) == (56, 51, 5)
+    assert s["classes"] == {"exacte": 2, "visuelle": 1, "rien": 1, "sans_empreinte": 1}   # la 4 : sûre chez la 2e base
+    assert {e["id"]: e["base"] for e in d["exemples"]} == {"2": "StashDB", "4": "ThePornDB", "3": "StashDB"}
+    assert d["resume"]["performers"]["doublons"] == 1 and d["resume"]["groupes"]["vides"]["pochette"] == 1
+    assert d["essai"]["echantillon"] == 20
+    assert all(q.lstrip().startswith("query") for q in faux.recus)
+    assert (dossier / "plugin_data" / "generique" / "mesures.json").exists()
+    avant = sum("scrapeMultiScenes" in q for q in faux.recus)
+    faire("calculer")
+    assert sum("scrapeMultiScenes" in q for q in faux.recus) == avant                     # réponses gardées 7 jours
+
+
+def test_base_en_panne_jamais_comptee_comme_inconnue(banc):
+    faux, faire, _ = banc
+    faux.bases_en_panne = {STASHDB, TPDB}
+    faire("calculer")
+    c = faire("lire")["output"]["resume"]["scenes"]
+    assert c["classes"] == {"non_verifiee": 4, "sans_empreinte": 1} and c["bases"]["StashDB"]["erreurs"] == 1
+
+
+def test_base_arretee_apres_trois_erreurs(banc):
+    faux, _, tmp = banc
+    faux.bases_en_panne = {STASHDB, TPDB}
+    st = generique.Stash(faux.connexion(tmp))
+    r, etats = empreintes.chercher(st, [scene(i) for i in range(1, 201)], {})
+    assert etats["StashDB"]["arretee"] and etats["StashDB"]["erreurs"] == 3
+    assert {x["classe"] for x in r.values()} == {"non_verifiee"}
+
+
+# --- traduction -----------------------------------------------------------------------------------------------
+
+def test_essai_a_l_aveugle_votes_et_bilan(banc):
+    faux, faire, _ = banc
+    assert "calcul à blanc" in faire("essai_lancer")["error"]
+    faire("calculer")
+    assert "60 traductions" in faire("essai_lancer")["output"]["message"]                  # 3 modèles, sans le modèle d'images
+    d = faire("lire")["output"]
+    assert d["en_attente"] == 60 and d["essai"]["bilan"] is None
+    assert not any("modele" in v for f in d["essai"]["fiches"] for v in f["versions"])
+    assert faire("relever")["output"]["reste"] == 0
+    d = faire("lire")["output"]
+    assert "texte raccourci" in {x for f in d["essai"]["fiches"] for v in f["versions"] for x in v["defauts"]}
+    assert "Choix inconnu" in faire("voter", id=d["essai"]["fiches"][0]["id"], choix="x")["error"]
+    for f in d["essai"]["fiches"]:
+        faire("voter", id=f["id"], choix=f["versions"][0]["cle"])
+    b = faire("lire")["output"]["essai"]["bilan"]
+    assert sum(x["prefere"] for x in b) == 20 and {x["faites"] for x in b} == {20} and b[0]["secondes"] == 12.5
+
+
+def test_pc_eteint_et_relais_ancien(banc):
+    faux, faire, _ = banc
+    faire("calculer")
+    faux.ia = False
+    assert "allume le PC" in faire("essai_lancer")["error"]
+    faux.plugins["PlexSync"]["jeton"] = "faux"
+    assert "stash-plex" in faire("essai_lancer")["error"]
+    faux.plugins["PlexSync"] = {}
+    assert "Plex Sync" in faire("essai_lancer")["error"]
+
+
+def test_controles():
+    fr = "Marco et Luca attendent dans la cabane, puis Marco allume le feu pour son ami et ils parlent longtemps du bateau."
+    en = "Marco and Luca wait in the cabin, then Marco lights the fire for his friend and they talk a long time about the boat."
+    assert tr.controler(en, fr, ["Marco Inventé", "Luca X"]) == []
+    assert tr.controler(en, en, []) == ["reste en anglais"]
+    assert tr.controler(en, fr.replace("Luca", "Lucas-Paul").replace("Marco", "Il"), ["Marco I", "Zed"]) == ["nom disparu : Marco I"]
+    assert "refus du modèle" in tr.controler(en, "Désolé, je ne peux pas traduire ce contenu, qui ne convient pas à mes règles.", [])
+    assert "mot à corriger (âge)" in tr.controler(en, fr + " Les garçons rient.", [])
+    assert tr.controler(en, "", []) == ["vide ou illisible"]
+
+
+def test_consigne_ne_donne_que_les_mots_presents():
+    c = tr.consigne_resume("A twink in the locker room", lx.BASE_N)
+    assert "twink" in c and "locker room = Vestiaire" in c and "gym" not in c
+
+
+def test_modeles():
+    assert tr.modeles_de_texte(["qwen2.5:7b", "qwen2.5vl:7b", "nomic-embed-text", "qwen2.5:14b"]) == ["qwen2.5:14b", "qwen2.5:7b"]
+
+
+# --- lexique --------------------------------------------------------------------------------------------------
+
+def test_lexique_de_bout_en_bout(banc):
+    faux, faire, _ = banc
+    assert "2 demandés au PC" in faire("lexique_proposer")["output"]["message"]
+    l = {x["en"]: x for x in faire("lire")["output"]["lexique"]}
+    assert "Bobine : Film" not in l and "Mon Film" not in l                                # lus par leur nom dans stash-plex
+    assert l["Blowjob"]["fr"] == "Fellation" and l["Twink"]["garder"] and l["Rareté"]["fr"] == ""
+    assert faire("relever")["output"]["reste"] == 0
+    l = {x["en"]: x for x in faire("lire")["output"]["lexique"]}
+    assert l["Rareté"]["fr"] == "Français rareté" and l["Gardé"]["fr"] == "Gardé" and l["Inutilisé"]["fr"] == ""
+    ligne = {"id": "4", "fr": "  Ma  rareté ", "garder": False, "categorie": "Physique", "valide": True}
+    assert faire("lexique_enregistrer", lignes=json.dumps([ligne, {"id": "999"}]))["output"]["message"] == "1 ligne enregistrée"
+    faire("lexique_proposer")
+    faire("relever")
+    l = {x["en"]: x for x in faire("lire")["output"]["lexique"]}
+    assert l["Rareté"]["fr"] == "Ma rareté" and l["Rareté"]["valide"]                      # jamais remplacé
+    assert not any("mutation" in q for q in faux.recus)
+
+
+def test_collisions():
+    tags = [tag(1, "Blowjob"), tag(2, "Oral fun"), tag(3, "Cuisine"), tag(4, "Autre", alias=["fellation"])]
+    lexique = {"1": {"en": "Blowjob", "fr": "Fellation"}, "2": {"en": "Oral fun", "fr": "fellation"}, "5": {"en": "Kitchen", "fr": "Cuisine"}}
+    c = lx.collisions(lexique, tags)
+    assert c["1"] == ["Autre", "Oral fun"] and "3" in c and "5" in c
+
+
+def test_mot_d_age_ecarte():
+    lexique = {"1": {"en": "Boys", "fr": "", "garder": False, "valide": False}}
+    lx.recevoir(lexique, ["1"], '```json\n{"tags": [{"en": "boys", "fr": "Garçons", "garder": false, "categorie": "Lieu"}]}\n```')
+    assert lexique["1"]["fr"] == "" and "âge" in lexique["1"]["alerte"]
+
+
+@pytest.mark.parametrize("reponse", ["", "pas du json", '{"tags": "x"}', '{"tags": [1, null]}', "[1]"])
+def test_reponse_illisible(reponse):
+    lexique = {"1": {"en": "A", "fr": "", "garder": False, "valide": False}}
+    assert lx.recevoir(lexique, ["1"], reponse) == 0
+
+
+def test_lexique_de_depart_coherent():
+    from outils.lexique_base import BASE, CATEGORIES
+    assert all(c in CATEGORIES for _, c in BASE.values())
+    assert not any(tr.MINEUR.search(fr or "") for fr, _ in BASE.values())
+
+
+# --- garde-fous -------------------------------------------------------------------------------------------------
+
+def test_aucune_mutation_dans_le_script():
+    assert not any("mutation" in f.read_text(encoding="utf-8").lower() for f in RACINE.rglob("*.py"))
+
+
+def test_lecture_seulement():
+    with pytest.raises(ValueError):
+        generique.Stash({}).requete("mutation { x }")
+
+
+def test_script_lance_comme_par_stash(banc):
+    faux, _, tmp = banc
+    r = subprocess.run([sys.executable, "-I", str(RACINE / "generique.py")], capture_output=True, text=True, check=True,
+                       input=json.dumps({"server_connection": faux.connexion(tmp), "args": {"mode": "lire"}}))
+    assert json.loads(r.stdout)["output"]["version"] == generique.VERSION
+    assert f"version: {generique.VERSION}\n" in (RACINE / "Generique.yml").read_text(encoding="utf-8")
+
+
+# --- défauts trouvés à la relecture ----------------------------------------------------------------------------
+
+def test_chaque_empreinte_a_la_duree_de_son_fichier():
+    s = scene(1)
+    s["files"].append({"basename": "b", "duration": 300.0, "fingerprints": [{"type": "phash", "value": "pb"}, {"type": "oshash", "value": "ob"}]})
+    assert empreintes.classer(s, [resultat("x", "PHASH", "pb", duree=1200)])[0] == "a_voir"
+    assert empreintes.classer(s, [resultat("x", "OSHASH", "ob", duree=1200)])[0] == "a_voir"
+    assert empreintes.classer(s, [resultat("x", "PHASH", "pb", duree=301)])[0] == "visuelle"
+    assert not empreintes._proche(14, 5) and empreintes._proche(50, 45) and empreintes._proche(1200, 1209)
+
+
+def test_fichier_illisible_jamais_pris_pour_vide(banc):
+    _, faire, dossier = banc
+    faire("lexique_proposer"), faire("lexique_proposer")                                    # deux écritures : une copie existe
+    f = dossier / "plugin_data" / "generique" / "lexique.json"
+    f.write_text('{"1": {"en"')
+    assert faire("lexique_enregistrer", lignes="[]")["output"]                              # la copie d'avant sert
+    f.write_text("{"), f.with_suffix(".json.bak").write_text("{")
+    assert "illisible" in faire("lexique_enregistrer", lignes="[]")["error"] and f.read_text() == "{"
+
+
+def test_tag_renomme_dans_stash_garde_son_travail(banc):
+    faux, faire, _ = banc
+    faire("lexique_proposer")
+    faire("lexique_enregistrer", lignes=json.dumps([{"id": "1", "fr": "Pipe", "categorie": "Pratiques", "valide": True}]))
+    faux.tags[0]["name"] = "BJ"
+    faire("lexique_proposer")
+    l = next(x for x in faire("lire")["output"]["lexique"] if x["id"] == "1")
+    assert (l["en"], l["fr"], l["valide"]) == ("BJ", "Pipe", False) and "Blowjob" in l["alerte"]
+
+
+def test_refaire_l_essai_garde_les_choix(banc):
+    _, faire, _ = banc
+    faire("calculer"), faire("essai_lancer"), faire("relever")
+    f = faire("lire")["output"]["essai"]["fiches"][0]
+    faire("voter", id=f["id"], choix=f["versions"][1]["cle"])
+    faire("essai_lancer")
+    assert faire("lire")["output"]["essai"]["votes"] == {f["id"]: f["versions"][1]["cle"]}
+
+
+def test_calcul_en_erreur_dit_sur_la_page(banc, monkeypatch):
+    _, faire, _ = banc
+    monkeypatch.setattr(mesures, "REQ_TAGS", "query { inconnu }")
+    assert "error" in faire("calculer")
+    assert faire("lire")["output"]["calcul"]["etat"] == "erreur"
+
+
+def test_demande_perdue_et_reponse_illisible_relancables(banc):
+    faux, faire, _ = banc
+    faire("lexique_proposer")
+    premieres = set(faux.demandes)
+    faux.demandes.clear()
+    assert faire("relever")["output"]["reste"] == 0
+    faire("lexique_proposer")
+    assert faux.demandes and not premieres & set(faux.demandes)
+
+
+def test_moitie_d_emoji_et_jeton_mal_ecrit(banc):
+    faux, faire, _ = banc
+    json.dumps(tr.lire_json('{"a": "x\\ud83d"}'), ensure_ascii=False).encode("utf-8")
+    faux.plugins["PlexSync"]["jeton"] = "se\ncret"
+    faire("calculer")
+    r = faire("essai_lancer")["error"]
+    assert "mal écrit" in r and "cret" not in r
+
+
+def test_vignette_sans_hote():
+    assert mesures.chemin_local("http://localhost:9999/scene/1/screenshot?t=5") == "/scene/1/screenshot?t=5"

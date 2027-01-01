@@ -1,0 +1,55 @@
+/* Générique — page de Stash : couleurs du thème, tout est préfixé « gen- ». */
+.gen-page { max-width: 1200px; padding-top: 1rem; padding-bottom: 5rem; }
+.gen-entete { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 1rem; }
+.gen-entete h2 { margin: 0; font-size: 1.5rem; }
+.gen-entete p { margin: 0; flex: 1 1 16rem; color: #a7b6c2; }
+.gen-avance { height: 1.5rem; margin-bottom: 1rem; }
+.gen-corps { padding-top: 1rem; }
+.gen-page .nav-tabs .nav-link { background: none; border-bottom-width: 0; color: inherit; }
+.gen-page .nav-tabs .nav-link.active { background: rgba(138, 155, 168, 0.2); font-weight: 600; }
+.gen-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 1rem; margin: 1rem 0; }
+.gen-bloc { background: rgba(138, 155, 168, 0.1); border-radius: 6px; padding: 0.9rem 1rem; min-width: 0; }
+.gen-large { margin-bottom: 1rem; }
+.gen-bloc h4 { font-size: 1.05rem; margin: 0 0 0.6rem; overflow-wrap: anywhere; }
+.gen-bloc summary { cursor: pointer; }
+.gen-table { margin: 0; color: inherit; }
+.gen-table th, .gen-table td { border-color: rgba(138, 155, 168, 0.25); vertical-align: middle; }
+.gen-table th { font-weight: 400; }
+.gen-table thead th { font-weight: 600; }
+.gen-table th small { display: block; color: #a7b6c2; }
+.gen-table td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gen-note, .gen-vide { color: #a7b6c2; margin: 0.6rem 0 0; }
+.gen-pastille { display: inline-block; border-radius: 1rem; padding: 0.1rem 0.6rem; font-size: 0.8rem; background: #394b59; color: #f5f8fa; white-space: normal; }
+.gen-ok { background: #0a6640; }
+.gen-attention { background: #7d5125; }
+.gen-alerte { background: #a82a2a; }
+.gen-exemples, .gen-doublons, .gen-lexique { list-style: none; padding: 0; margin: 0.75rem 0 0; }
+.gen-exemples li { display: flex; gap: 0.9rem; padding: 0.7rem 0; border-top: 1px solid rgba(138, 155, 168, 0.25); }
+.gen-exemples img { width: 9rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; flex: none; }
+.gen-exemples div { min-width: 0; overflow-wrap: anywhere; }
+.gen-exemples p { margin: 0.25rem 0 0; }
+.gen-doublons li { padding: 0.3rem 0; overflow-wrap: anywhere; }
+.gen-actions, .gen-filtres { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin: 0 0 1rem; }
+.gen-actions span { color: #a7b6c2; }
+.gen-filtres input { flex: 1 1 12rem; max-width: 20rem; }
+.gen-versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0.75rem; margin: 0.75rem 0 0.25rem; }
+.gen-versions article { border: 2px solid rgba(138, 155, 168, 0.25); border-radius: 6px; padding: 0.75rem; min-width: 0; }
+.gen-versions .gen-choisie { border-color: #15b371; }
+.gen-versions header { display: flex; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem; }
+.gen-versions .btn { margin-top: 0.5rem; }
+.gen-titre { font-weight: 600; margin: 0 0 0.3rem; }
+.gen-texte { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; margin: 0.25rem 0; max-width: 75ch; }
+.gen-lexique { margin-bottom: 1rem; }
+.gen-lexique li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.3fr) auto 10rem 6rem; gap: 0.5rem 0.9rem; align-items: center; padding: 0.5rem 0; border-top: 1px solid rgba(138, 155, 168, 0.25); }
+.gen-en { min-width: 0; overflow-wrap: anywhere; }
+.gen-en small { margin: 0 0.5rem; color: #a7b6c2; }
+.gen-garder { display: flex; align-items: center; gap: 0.4rem; margin: 0; white-space: nowrap; }
+.gen-validee .gen-en > a::after { content: " ✓"; color: #15b371; }
+@media (max-width: 767px) {
+  .gen-exemples li { flex-direction: column; }
+  .gen-exemples img { width: 100%; }
+  .gen-lexique li { grid-template-columns: minmax(0, 1fr) auto; }
+  .gen-en, .gen-lexique li > input { grid-column: 1 / -1; }
+  .gen-lexique select { grid-column: 1; }
+}
+.gen-page .form-control:disabled { background: transparent; color: #a7b6c2; box-shadow: none; }

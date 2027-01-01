@@ -1,0 +1,132 @@
+"""Lexique des tags : proposition (base, sinon IA du PC), collisions, validation par l'utilisateur. Rien n'est écrit dans Stash."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+from .donnees import normaliser
+from .lexique_base import BASE, CATEGORIES
+from .traduction import CONSIGNE_TAGS, MINEUR, cle, lire_json
+
+PAR_LOT = 20
+BASE_N = {normaliser(k): v for k, v in BASE.items()}
+
+
+def est_reserve(nom: str, reserves: set[str]) -> bool:
+    """Tags posés par Bobine et lus par leur nom dans stash-plex : jamais renommés."""
+    return normaliser(nom).startswith("bobine ") or normaliser(nom) in reserves
+
+
+def consigne_tags() -> str:
+    return CONSIGNE_TAGS.format(categories=", ".join(CATEGORIES))
+
+
+def proposer_base(tags: list[dict], lexique: dict, reserves: set[str]) -> list[dict]:
+    """Ajoute les lignes que le lexique de base connaît ; rend les tags qui restent à demander à l'IA (utilisés d'abord)."""
+    reste = []
+    for t in sorted(tags, key=lambda t: -(t.get("scene_count") or 0)):
+        if est_reserve(t["name"], reserves):
+            lexique.pop(t["id"], None)
+            continue
+        ligne = lexique.get(t["id"])
+        if ligne and ligne.get("fr"):
+            if ligne["en"] != t["name"]:                  # renommé dans Stash : le travail fait est gardé, à revoir
+                ligne.update(alerte=f"renommé dans Stash, avant : {ligne['en']}", valide=False, en=t["name"])
+                if ligne.get("garder"):
+                    ligne["fr"] = t["name"]
+            ligne["scenes"] = t.get("scene_count") or 0
+            continue
+        connu = BASE_N.get(normaliser(t["name"]))
+        lexique[t["id"]] = {"en": t["name"], "fr": "", "garder": False, "categorie": "", "source": "",
+                            "scenes": t.get("scene_count") or 0, "valide": False}
+        if connu:
+            fr, categorie = connu
+            lexique[t["id"]].update(fr=fr or t["name"], garder=fr is None, categorie=categorie, source="base")
+        elif t.get("scene_count"):
+            reste.append(t)
+    vivants = {t["id"] for t in tags}
+    for i in [i for i in lexique if i not in vivants]:
+        del lexique[i]
+    return reste
+
+
+def demandes(tags: list[dict], modele: str, essai: int = 0) -> list[dict]:
+    res = []
+    for i in range(0, len(tags), PAR_LOT):
+        lot = tags[i:i + PAR_LOT]
+        texte = "\n".join(t["name"] for t in lot)
+        c = consigne_tags()
+        res.append({"cle": cle(modele, c, f"{essai}|{texte}"), "modele": modele, "consigne": c, "texte": texte, "json": True,
+                    "ids": [t["id"] for t in lot]})
+    return res
+
+
+def recevoir(lexique: dict, ids: list[str], texte: str) -> int:
+    """Range la réponse de l'IA ; une ligne validée n'est jamais remplacée. Rend le nombre de tags compris."""
+    lignes = (lire_json(texte) or {}).get("tags")
+    par_nom = {normaliser(str(x.get("en") or "")): x for x in lignes or [] if isinstance(x, dict)}
+    n = 0
+    for i in ids:
+        l = lexique.get(i)
+        x = par_nom.get(normaliser(l["en"])) if l else None
+        if not l or l.get("valide"):
+            continue
+        l["source"] = "ia"
+        if not x:
+            continue
+        fr = " ".join(str(x.get("fr") or "").split())[:80]
+        if MINEUR.search(fr):
+            l["alerte"] = "mot écarté (âge) : à écrire à la main"
+            continue
+        garder = bool(x.get("garder"))
+        categorie = x.get("categorie") if x.get("categorie") in CATEGORIES else ""
+        l.update(fr=l["en"] if garder else fr[:1].upper() + fr[1:], garder=garder, categorie=categorie)
+        n += 1
+    return n
+
+
+def collisions(lexique: dict, tags: list[dict]) -> dict[str, list[str]]:
+    """{tag: [noms des autres tags]} quand deux tags donneraient le même nom, ou un nom déjà pris (nom ou alias)."""
+    par_fr: dict[str, set[str]] = defaultdict(set)
+    for i, l in lexique.items():
+        if l.get("fr"):
+            par_fr[normaliser(l["fr"])].add(i)
+    for t in tags:
+        for a in t.get("aliases") or []:
+            if normaliser(a) in par_fr:
+                par_fr[normaliser(a)].add(t["id"])
+    noms = {t["id"]: t["name"] for t in tags}
+    for t in tags:                                       # un tag qui porte déjà ce nom et ne sera pas renommé
+        k = normaliser(t["name"])
+        if k in par_fr and not (lexique.get(t["id"]) or {}).get("fr"):
+            par_fr[k].add(t["id"])
+    res: dict[str, list[str]] = {}
+    for ids in par_fr.values():
+        if len(ids) > 1:
+            for i in ids:
+                res[i] = sorted(noms.get(j, j) for j in ids if j != i)
+    return res
+
+
+def enregistrer(lexique: dict, lignes: list[dict]) -> int:
+    n = 0
+    for x in lignes if isinstance(lignes, list) else []:
+        l = lexique.get(str(x.get("id")))
+        if not l:
+            continue
+        garder = bool(x.get("garder"))
+        fr = l["en"] if garder else " ".join(str(x.get("fr") or "").split())[:80]
+        l.update(fr=fr, garder=garder, categorie=x.get("categorie") if x.get("categorie") in CATEGORIES else "",
+                 valide=bool(x.get("valide")) and bool(fr), source=l.get("source") or "main")
+        l.pop("alerte", None)
+        n += 1
+    return n
+
+
+def pour_traduire(lexique: dict) -> dict[str, tuple[str | None, str]]:
+    """Lexique donné aux traductions : la base, corrigée par ce qui a été validé."""
+    res = dict(BASE_N)
+    for l in lexique.values():
+        if l.get("valide"):
+            res[normaliser(l["en"])] = (None if l["garder"] else l["fr"], l["categorie"])
+    return res

@@ -1,0 +1,47 @@
+# Publie Générique comme source de plugins de Stash (Réglages › Plugins › Available Plugins › Add Source) :
+#   https://raw.githubusercontent.com/baloodusudouest/generique/index/index.yml
+name: Plugin Stash
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+  index:
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paquet et index
+        run: |
+          set -eu
+          mkdir -p sortie
+          version=$(sed -n 's/^version: *//p' plugin/Generique/Generique.yml)
+          (cd plugin/Generique && zip -q -X -r ../../sortie/Generique.zip . -x '*__pycache__*')
+          cat > sortie/index.yml <<FIN
+          - id: Generique
+            name: Générique
+            metadata:
+              description: "Identifie les scènes et améliore tags, performers et studios (porno gay, textes en français). Version de mesure : n'écrit rien dans Stash."
+            version: ${version}-$(git rev-parse --short HEAD)
+            date: "$(TZ=UTC git log -1 --format=%cd --date=format-local:'%Y-%m-%d %H:%M:%S')"
+            path: Generique.zip
+            sha256: $(sha256sum sortie/Generique.zip | cut -d' ' -f1)
+          FIN
+          cat sortie/index.yml
+          python3 -c "import yaml; d=yaml.safe_load(open('sortie/index.yml')); assert [p['id'] for p in d]==['Generique']"
+          mkdir /tmp/essai && unzip -q sortie/Generique.zip -d /tmp/essai
+          echo '{"args":{"mode":"inconnu"}}' | python3 /tmp/essai/generique.py | grep -q 'opération inconnue'
+      - name: Branche index
+        run: |
+          set -eu
+          cd sortie
+          git init -q -b index
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add index.yml Generique.zip
+          git commit -q -m "Générique ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" index
