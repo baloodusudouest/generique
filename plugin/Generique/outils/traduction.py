@@ -17,6 +17,15 @@ REFUS = re.compile(r"je ne (?:peux|suis) pas|désolé|je refuse|contenu (?:inapp
 # Un mot qui ferait passer un adulte pour un mineur est une faute de traduction (« boy » = « mec ») : texte à revoir.
 MINEUR = re.compile(r"\b(?:enfants?|garçonnets?|garçons?|gamins?|adolescente?s?|ados?|mineurs?|écoliers?|collégiens?|lycéens?"
                     r"|petits? garçons?|fillettes?)\b", re.I)
+# Le 01/01/2027, un modèle a écrit « viol » pour un texte qui n'en parlait pas : contresens grave, toujours signalé.
+VIOLENCE = re.compile(r"\b(?:viol|viols|viole|violent(?= (?:le|la|les|son|sa)\b)|violer|violée?s?|violeurs?)\b", re.I)
+VIOLENCE_EN = re.compile(r"\b(?:rap(?:e|es|ed|ing|ists?)|violat\w*|molest\w*|non-?consen\w*)\b", re.I)
+# Mots anglais courants de ces textes qui n'existent pas en français ; le jargon gardé (hunk, jockstrap…) n'y est pas.
+ANGLAIS_OUBLIE = {"stranger", "load", "loads", "enormous", "huge", "bottom", "bottoms", "ass", "cock", "dick", "cum", "precum",
+                  "hole", "mouth", "throat", "guy", "guys", "dude", "dudes", "lad", "lads", "boy", "boys", "fuck", "fucking",
+                  "fucks", "fucked", "suck", "sucks", "sucking", "horny", "thick", "tight", "deep", "hairy", "smooth", "again",
+                  "before", "after", "while", "with", "the", "and", "his", "him"}
+MOT_EN_LY = re.compile(r"[a-z]{3,}ly")
 
 CONSIGNE = """Tu traduis de l'anglais vers le français des fiches de films pornographiques gays destinées à une vidéothèque privée.
 Tous les participants sont des hommes adultes, acteurs professionnels ou amateurs majeurs.
@@ -96,6 +105,34 @@ def lire_json(texte: str) -> dict | None:
     return d if isinstance(d, dict) else None
 
 
+def _texte(valeur) -> str:
+    """Un modèle rend parfois le résumé en liste de paragraphes."""
+    if isinstance(valeur, list):
+        return "\n\n".join(x.strip() for x in valeur if isinstance(x, str) and x.strip())
+    return valeur.strip() if isinstance(valeur, str) else ""
+
+
+def lire_fiche(reponse: str) -> tuple[str, str]:
+    """(titre, résumé) d'une réponse. Les modèles qui écrivent en français rendent aussi « résumé », « Titre » ou « texte »."""
+    titre, resume, autres = "", "", []
+    for nom, valeur in (lire_json(reponse) or {}).items():
+        nom, valeur = normaliser(nom), _texte(valeur)
+        if nom == "titre":
+            titre = titre or valeur
+        elif nom == "resume":
+            resume = resume or valeur
+        elif len(valeur.split()) >= 3:
+            autres.append(valeur)
+    return titre, resume or max(autres, key=len, default="")
+
+
+def anglais_oublie(source: str, traduit: str, noms: list[str]) -> list[str]:
+    """Mots anglais laissés au milieu du français : présents en minuscules des deux côtés, hors noms propres."""
+    des_noms = {m for nom in noms for m in mots(nom)}
+    en, fr = (set(re.findall(r"(?<![\w'’-])[a-z]+(?![\w'’-])", x)) for x in (source, traduit))
+    return sorted(m for m in en & fr if m not in des_noms and (m in ANGLAIS_OUBLIE or MOT_EN_LY.fullmatch(m)))
+
+
 def controler(source: str, traduit: str, noms: list[str]) -> list[str]:
     """Défauts visibles sans comprendre le texte. Liste vide : rien d'anormal (le sens reste à juger)."""
     if not (traduit or "").strip():
@@ -110,6 +147,8 @@ def controler(source: str, traduit: str, noms: list[str]) -> list[str]:
         d.append("texte rallongé")
     if est_anglais(traduit):
         d.append("reste en anglais")
+    elif oublies := anglais_oublie(source, traduit, noms):
+        d.append("mot resté en anglais : " + ", ".join(oublies[:6]))
     n_source, n_traduit = f" {normaliser(source)} ", f" {normaliser(traduit)} "
     perdus = sorted({nom for nom in noms for p in [normaliser(nom).split(" ")[0]]
                      if len(p) > 2 and f" {p} " in n_source and p not in n_traduit})
@@ -117,4 +156,6 @@ def controler(source: str, traduit: str, noms: list[str]) -> list[str]:
         d.append("nom disparu : " + ", ".join(perdus))
     if MINEUR.search(traduit):
         d.append("mot à corriger (âge)")
+    if VIOLENCE.search(traduit) and not VIOLENCE_EN.search(source):
+        d.append("violence ajoutée")
     return d

@@ -1,4 +1,4 @@
-"""Générique 0.1.0 (étape 0b) : mesures, essai de traduction et lexique des tags. N'écrit rien dans Stash.
+"""Générique 0.1.1 (étape 0b) : mesures, essai de traduction et lexique des tags. N'écrit rien dans Stash.
 
 Bibliothèque standard seule : le script tourne dans le conteneur de Stash, qui le lance avec un JSON sur l'entrée
 standard : {"server_connection": {...}, "args": {"mode": …}}."""
@@ -17,7 +17,7 @@ from outils.donnees import Donnees, maintenant, normaliser  # noqa: E402
 from outils.lexique_base import CATEGORIES  # noqa: E402
 from outils.stash import Injoignable, Refus, Relais, Stash, journal, progression  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 
 def relais_de(stash: Stash) -> tuple[Relais, dict]:
@@ -126,24 +126,40 @@ def lexique_proposer(stash: Stash, d: Donnees, args: dict) -> dict:
 PERDUE = {"etat": "echec", "texte": "demande perdue par stash-plex : à relancer", "secondes": 0}
 
 
+def a_relever(v: dict) -> bool:
+    """Pas encore reçue, ou reçue vide par la 0.1.0, qui ne lisait que la clé « resume »."""
+    return "etat" not in v or (v["etat"] == "fait" and not v.get("resume") and not v.get("relue"))
+
+
+def controles_a_jour(essai: dict) -> dict:
+    """Les contrôles de cette version, appliqués aussi aux traductions déjà reçues."""
+    for f in essai.get("fiches") or []:
+        for v in f["versions"]:
+            if v.get("etat") == "fait":
+                v["defauts"] = tr.controler(f["texte"], v.get("resume") or "", f["noms"])
+    return essai
+
+
 def relever(stash: Stash, d: Donnees, args: dict) -> dict:
     """Va chercher chez stash-plex les traductions terminées."""
     with d.verrou():
         essai, attente = d.lire("essai", {}), d.lire("lexique_attente", [])
-        a_lire = [v["cle"] for f in essai.get("fiches") or [] for v in f["versions"] if "etat" not in v]
+        a_lire = [v["cle"] for f in essai.get("fiches") or [] for v in f["versions"] if a_relever(v)]
         a_lire += [x["cle"] for x in attente]
         if not a_lire:
             return {"reste": 0}
         res = relais_de(stash)[0].resultats(a_lire)
         for f in essai.get("fiches") or []:
             for v in f["versions"]:
+                if not a_relever(v):
+                    continue
                 r = res.get(v["cle"]) or PERDUE
-                if "etat" in v or r["etat"] == "attente":
+                if r["etat"] == "attente":
                     continue
                 v.update(etat=r["etat"], secondes=r["secondes"])
                 if r["etat"] == "fait":
-                    j = tr.lire_json(r["texte"]) or {}
-                    v["titre"], v["resume"] = str(j.get("titre") or ""), str(j.get("resume") or "")
+                    v["titre"], v["resume"] = tr.lire_fiche(r["texte"])
+                    v["relue"] = True
                     v["defauts"] = tr.controler(f["texte"], v["resume"], f["noms"])
                 else:
                     v["titre"], v["resume"], v["defauts"] = "", "", [r["texte"] or "échec"]
@@ -160,7 +176,7 @@ def relever(stash: Stash, d: Donnees, args: dict) -> dict:
             d.ecrire("lexique", lexique)
             d.ecrire("lexique_attente", encore)
             attente = encore
-    return {"reste": sum(1 for f in essai.get("fiches") or [] for v in f["versions"] if "etat" not in v) + len(attente)}
+    return {"reste": sum(1 for f in essai.get("fiches") or [] for v in f["versions"] if a_relever(v)) + len(attente)}
 
 
 def voter(stash: Stash, d: Donnees, args: dict) -> dict:
@@ -207,7 +223,7 @@ def lire(stash: Stash, d: Donnees, args: dict) -> dict:
     lexique = d.lire("lexique", {})
     tags = stash.requete(mesures.REQ_TAGS)["findTags"]["tags"] if lexique else []
     heurts = lx.collisions(lexique, tags)
-    essai = d.lire("essai", {})
+    essai = controles_a_jour(d.lire("essai", {}))
     votes = essai.get("votes") or {}
     tout_vote = bool(essai.get("fiches")) and len(votes) >= len(essai["fiches"])
     return {
@@ -220,7 +236,7 @@ def lire(stash: Stash, d: Donnees, args: dict) -> dict:
         "lexique": sorted(({"id": i, **l, "collisions": heurts.get(i) or []} for i, l in lexique.items()),
                           key=lambda l: (-l["scenes"], l["en"].lower())),
         "categories": CATEGORIES,
-        "en_attente": sum(1 for f in essai.get("fiches") or [] for v in f["versions"] if "etat" not in v)
+        "en_attente": sum(1 for f in essai.get("fiches") or [] for v in f["versions"] if a_relever(v))
         + len(d.lire("lexique_attente", [])),
     }
 

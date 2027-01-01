@@ -2,7 +2,7 @@
 
 Plugin pour **Stash** (0.31 ou plus) qui identifie les scènes et améliore tags, performers et studios. Pensé pour une collection porno gay et pour des fiches en français.
 
-**0.1.0 est une version de mesure : elle n'écrit rien dans Stash.** Elle sert à décider, chiffres en main, avant d'écrire quoi que ce soit.
+**0.1 est une version de mesure : elle n'écrit rien dans Stash.** Elle sert à décider, chiffres en main, avant d'écrire quoi que ce soit.
 
 ## Ce que fait la page « Générique »
 - **Mesures** : scènes sans lien, celles que StashDB et ThePornDB reconnaissent par leur empreinte (même fichier, ou même image confirmée par plusieurs personnes et de durée proche), champs vides, doublons possibles, volume de textes, temps de validation estimé.

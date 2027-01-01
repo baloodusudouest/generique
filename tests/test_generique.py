@@ -1,4 +1,4 @@
-"""Générique 0.1.0 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
+"""Générique 0.1.1 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
 
 import json
 import pathlib
@@ -12,6 +12,7 @@ sys.path[:0] = [str(RACINE), str(pathlib.Path(__file__).parent)]
 
 import generique  # noqa: E402
 from faux import ANGLAIS, STASHDB, TPDB, Faux, resultat, scene, tag  # noqa: E402
+from outils.donnees import Donnees  # noqa: E402
 from outils import empreintes, lexique as lx, mesures, traduction as tr  # noqa: E402
 
 
@@ -275,3 +276,55 @@ def test_moitie_d_emoji_et_jeton_mal_ecrit(banc):
 
 def test_vignette_sans_hote():
     assert mesures.chemin_local("http://localhost:9999/scene/1/screenshot?t=5") == "/scene/1/screenshot?t=5"
+
+
+# --- défauts vus au premier essai réel (01/01/2027) -----------------------------------------------------------
+
+@pytest.mark.parametrize("reponse", [
+    '{"titre": "Un titre", "résumé": "Un texte traduit."}', '{"Titre": "Un titre", "Resume": "Un texte traduit."}',
+    '{"titre": "Un titre", "resume": ["Un texte", "traduit."]}', '{"titre": "Un titre", "texte": "Un texte traduit."}',
+    '{"titre": "Un titre", "resume": "", "résumé": "Un texte traduit."}'])
+def test_resume_lu_quelle_que_soit_la_cle(reponse):
+    assert tr.lire_fiche(reponse)[0] == "Un titre" and " ".join(tr.lire_fiche(reponse)[1].split()) == "Un texte traduit."
+
+
+def test_reponse_sans_resume_reste_vide():
+    assert tr.lire_fiche('{"titre": "Un titre"}') == ("Un titre", "")
+    assert tr.lire_fiche('{"titre": "Un titre", "resume": null, "langue": "fr"}') == ("Un titre", "")
+    assert tr.lire_fiche("rien") == ("", "")
+
+
+def test_violence_ajoutee_et_anglais_oublie():
+    en = "From kissing to some hardcore action in the cabin, with the two friends who finally get the boat they wanted."
+    fr = "Des baisers jusqu'au viol dans la cabane, avec les deux amis qui obtiennent enfin le bateau qu'ils voulaient."
+    assert "violence ajoutée" in tr.controler(en, fr, [])
+    assert "violence ajoutée" not in tr.controler(en + " He talks about rape.", fr, [])
+    assert "violence ajoutée" not in tr.controler(en, fr.replace("viol", "violon violet et violent"), [])
+    bon = fr.replace("jusqu'au viol", "jusqu'au soir")
+    assert tr.controler(en, bon, []) == []
+    d = tr.controler(en + " He is totally a stranger.", bon + " Il est totally un stranger.", [])
+    assert d == ["mot resté en anglais : stranger, totally"]
+    assert tr.controler(en + " Kelly and Stranger.", bon + " Kelly, Stranger et un hunk en jockstrap.", ["Kelly"]) == []
+
+
+def test_reponses_vides_relues_sans_redemander_au_pc(banc):
+    """Un essai fait en 0.1.0 : les réponses mal lues sont reprises chez stash-plex, les choix restent."""
+    faux, faire, dossier = banc
+    faire("calculer"), faire("essai_lancer"), faire("relever")
+    d = Donnees(faux.connexion(dossier))
+    essai = d.lire("essai", {})
+    f = essai["fiches"][0]
+    v = f["versions"][0]
+    bon = v["resume"]
+    assert bon
+    v.update(resume="", defauts=["vide ou illisible"])
+    del v["relue"]                                             # marque absente en 0.1.0
+    essai["votes"][f["id"]] = f["versions"][1]["cle"]
+    d.ecrire("essai", essai)
+    avant = len(faux.demandes)
+    assert faire("lire")["output"]["en_attente"] == 1
+    assert faire("relever")["output"]["reste"] == 0
+    s = faire("lire")["output"]
+    w = next(x for x in s["essai"]["fiches"] if x["id"] == f["id"])["versions"][0]
+    assert w["resume"] == bon and "vide ou illisible" not in w["defauts"]
+    assert s["essai"]["votes"] == {f["id"]: f["versions"][1]["cle"]} and len(faux.demandes) == avant

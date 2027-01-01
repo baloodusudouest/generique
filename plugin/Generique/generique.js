@@ -1,4 +1,4 @@
-// Générique 0.1.0 — page /plugin/generique de Stash : mesures, essai de traduction, lexique des tags.
+// Générique 0.1.1 — page /plugin/generique de Stash : mesures, essai de traduction, lexique des tags.
 // Sans JSX ni construction : React de Stash par PluginApi. Rien n'est écrit dans Stash : les choix vont dans les
 // fichiers du plugin, par generique.py.
 (function () {
