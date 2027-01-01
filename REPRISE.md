@@ -2,8 +2,8 @@
 
 À lire en premier. L'installation réelle est décrite dans le coffre « Maison » (privé) ; cadrage : projet Claude `claude/generique-dossier.md` et `claude/generique-conseil.md`.
 
-## État (01/01/2027) : 0.1.5, étape 0b
-- `generique.py` : opérations de la page (`MODES`). `outils/` : `stash` (lecture, relais), `empreintes`, `mesures`, `traduction`, `lexique`, `lexique_base`, `donnees`.
+## État (01/01/2027) : 0.2.0, étape 1
+- `generique.py` : opérations de la page (`MODES`). `outils/` : `stash` (lecture, relais), `empreintes`, `mesures`, `traduction`, `lexique`, `lexique_base`, `tags` (seules écritures), `donnees`.
 - Les clés des bases ne sont jamais lues : Stash interroge lui-même StashDB et ThePornDB (`scrapeMultiScenes`).
 - Traductions : déposées chez stash-plex 0.15.0 (`/traduire`), relevées par la page toutes les dix secondes.
 - Tags de Bobine (« Bobine : … » et les noms choisis dans ses réglages) : jamais dans le lexique, stash-plex les lit par leur nom.

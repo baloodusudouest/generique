@@ -21,11 +21,11 @@ def consigne_tags() -> str:
     return CONSIGNE_TAGS.format(categories=", ".join(CATEGORIES))
 
 
-def proposer_base(tags: list[dict], lexique: dict, reserves: set[str]) -> list[dict]:
+def proposer_base(tags: list[dict], lexique: dict, reserves: set[str], categories: set[str] = frozenset()) -> list[dict]:
     """Ajoute les lignes que le lexique de base connaît ; rend les tags qui restent à demander à l'IA (utilisés d'abord)."""
     reste = []
     for t in sorted(tags, key=lambda t: -(t.get("scene_count") or 0)):
-        if est_reserve(t["name"], reserves):
+        if est_reserve(t["name"], reserves) or t["id"] in categories:
             lexique.pop(t["id"], None)
             continue
         ligne = lexique.get(t["id"])
@@ -33,7 +33,7 @@ def proposer_base(tags: list[dict], lexique: dict, reserves: set[str]) -> list[d
         if ligne and connu and ligne.get("source") == "base" and not ligne.get("valide"):
             ligne = None                                  # le lexique de départ a pu changer, et personne n'y a touché
         if ligne and ligne.get("fr"):
-            if ligne["en"] != t["name"]:                  # renommé dans Stash : le travail fait est gardé, à revoir
+            if t["name"] not in (ligne["en"], ligne["fr"]):                  # renommé dans Stash : le travail fait est gardé, à revoir
                 ligne.update(alerte=f"renommé dans Stash, avant : {ligne['en']}", valide=False, en=t["name"])
                 if ligne.get("garder"):
                     ligne["fr"] = t["name"]

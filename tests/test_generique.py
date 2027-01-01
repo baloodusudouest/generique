@@ -1,4 +1,4 @@
-"""Générique 0.1.5 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
+"""Générique 0.2.0 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
 
 import json
 import pathlib
@@ -191,13 +191,14 @@ def test_lexique_de_depart_coherent():
 
 # --- garde-fous -------------------------------------------------------------------------------------------------
 
-def test_aucune_mutation_dans_le_script():
-    assert not any("mutation" in f.read_text(encoding="utf-8").lower() for f in RACINE.rglob("*.py"))
-
-
-def test_lecture_seulement():
+def test_trois_ecritures_connues_et_pas_une_de_plus():
+    import re
+    textes = [m for f in RACINE.rglob("*.py") for m in re.findall(r"mutation \w+\(.*", f.read_text(encoding="utf-8"))]
+    assert len(textes) == 3 and len(generique.Stash.ecrire.__globals__["MUTATIONS"]) == 3
     with pytest.raises(ValueError):
         generique.Stash({}).requete("mutation { x }")
+    with pytest.raises(ValueError):
+        generique.Stash({}).ecrire("mutation { tagsDestroy(ids: [1]) }", {})
 
 
 def test_script_lance_comme_par_stash(banc):
@@ -426,3 +427,115 @@ def test_coller_sans_numero_et_fusions():
     assert lexique["1"]["garder"] and lexique["2"]["fusion"] == "Male - POV" and lexique["3"]["fr"] == "Vue subjective" and "fusion" not in lexique["5"]
     assert lx.copier(lexique).count("| fusion : Male - POV") == 1
     assert lx.coller(lexique, lx.copier(lexique))["reprises"] == 5 and lexique["2"]["fusion"] == "Male - POV"      # aller-retour
+
+
+# --- étape 1 : tags en français ----------------------------------------------------------------------------------
+
+def _valider(faire, *lignes):
+    faire("lexique_proposer")
+    faire("lexique_enregistrer", lignes=json.dumps([{"id": i, "fr": fr, "garder": not fr, "categorie": c, "valide": True} for i, fr, c in lignes]))
+
+
+def _plan(faire):
+    return {x["id"]: x for x in faire("tags_lire")["output"]["plan"]}
+
+
+@pytest.fixture
+def ecrit(banc):
+    faux, faire, dossier = banc
+    faux.tags[0]["parents"] = [{"id": "4"}]
+    faux.tags[0]["aliases"] = ["BJ"]
+    _valider(faire, ("1", "Pipe", "Pratiques"), ("2", "Sexe oral", "Pratiques"), ("3", "", "Physique"), ("4", "Rare", ""))
+    faux.plugins["Generique"] = {"ecritures": True}
+    return faux, faire, Donnees(faux.connexion(dossier))
+
+
+def test_rien_sans_reglage_ni_sauvegarde(ecrit):
+    faux, faire, _ = ecrit
+    assert "Sauvegarde Stash d'abord" in faire("tags_appliquer", ids='["1"]')["error"]
+    for v in (None, False, "true"):
+        faux.plugins["Generique"] = {"ecritures": v}
+        assert "Écritures coupées" in faire("tags_sauvegarder")["error"]
+    assert not faux.ecritures and faire("tags_lire")["output"]["ecritures"] is False
+
+
+def test_renommer_puis_revenir(ecrit):
+    faux, faire, _ = ecrit
+    depart = json.loads(json.dumps(faux.tags))
+    assert _plan(faire)["1"]["etat"] == "a_faire" and not faux.ecritures
+    faire("tags_sauvegarder")
+    assert faire("tags_appliquer", ids='["1", "2", "3", "4"]')["output"] == {"faits": 4, "refuses": []}
+    t = {x["id"]: x for x in faux.tags}
+    cat = {x["name"]: x["id"] for x in faux.tags}
+    assert (t["1"]["name"], sorted(t["1"]["aliases"])) == ("Pipe", ["BJ", "Blowjob"])
+    assert {p["id"] for p in t["1"]["parents"]} == {"4", cat["Pratiques"]}                  # un parent posé à la main reste
+    assert t["3"]["name"] == "Twink" and t["3"]["parents"] == [{"id": cat["Physique"]}] and t["3"]["aliases"] == []
+    assert [q for q, _ in faux.ecritures].count("mutation C") == 2                            # une catégorie créée une seule fois
+    assert {x["etat"] for x in _plan(faire).values()} == {"fait"}
+    faire("lexique_proposer")                                                                # le lexique reste validé après coup
+    l = {x["id"]: x for x in faire("lire")["output"]["lexique"]}
+    assert l["1"]["valide"] and l["1"]["en"] == "Blowjob" and not l["1"].get("alerte") and cat["Pratiques"] not in l
+    h = faire("tags_lire")["output"]["historique"]
+    assert faire("tags_annuler", numeros=json.dumps([x["n"] for x in h]))["output"] == {"faits": 4, "refuses": []}
+    assert [{k: x[k] for k in ("name", "aliases", "parents")} for x in faux.tags[:8]] == [{k: x[k] for k in ("name", "aliases", "parents")} for x in depart]
+    assert faire("tags_annuler", numeros=json.dumps([x["n"] for x in h]))["output"]["faits"] == 0
+
+
+def test_changer_de_categorie_remplace_l_ancienne(ecrit):
+    faux, faire, _ = ecrit
+    faire("tags_sauvegarder"), faire("tags_appliquer", ids='["2"]')
+    faire("lexique_enregistrer", lignes=json.dumps([{"id": "2", "fr": "Sexe oral", "categorie": "Scénario", "valide": True}]))
+    faire("tags_appliquer", ids='["2"]')
+    assert [x["name"] for x in faux.tags if {"id": x["id"]} in faux.tags[1]["parents"]] == ["Scénario"]
+
+
+def test_bloques_et_fusions_jamais_ecrits(ecrit):
+    faux, faire, d = ecrit
+    faux.tags.append(tag(20, "Pipe", 3))                                                      # nom déjà pris
+    faux.tags[1]["name"] = "Changé à la main"
+    l = d.lire("lexique", {})
+    l["3"]["fusion"] = "Autre"
+    d.ecrire("lexique", l)
+    p = _plan(faire)
+    assert (p["1"]["etat"], p["2"]["etat"], p["3"]["etat"]) == ("bloque", "bloque", "fusion") and "« Pipe »" in p["1"]["raison"]
+    faire("tags_sauvegarder")
+    assert len(faire("tags_appliquer", ids='["1", "2", "3", "8", "999"]')["output"]["refuses"]) == 5
+    assert [q for q, _ in faux.ecritures] == ["mutation S"]
+
+
+def test_meme_nom_demande_deux_fois():
+    l = {"fr": "Pipe", "garder": False, "categorie": "", "valide": True}
+    from outils import tags as tg
+    p = tg.plan({"1": {"en": "A", **l}, "2": {"en": "B", **l}}, [tag(1, "A"), tag(2, "B")], {})
+    assert {x["etat"] for x in p} == {"bloque"}
+
+
+def test_categorie_deja_prise_rien_n_est_detourne(ecrit):
+    faux, faire, _ = ecrit
+    faux.tags.append(tag(21, "Divers", 3, alias=["pratiques"]))
+    faire("tags_sauvegarder")
+    assert "déjà pris par le tag « Divers »" in faire("tags_appliquer", ids='["1"]')["error"] and faux.tags[0]["name"] == "Blowjob"
+
+
+@pytest.mark.parametrize("panne,faits,nom", [("avant", 0, "Rareté"), ("apres", 1, "Rare")])
+def test_panne_pendant_l_ecriture(ecrit, panne, faits, nom):
+    faux, faire, d = ecrit
+    faire("tags_sauvegarder")
+    faux.panne_ecriture = panne
+    r = faire("tags_appliquer", ids='["4"]')["output"]
+    assert r["faits"] == faits and len(r["refuses"]) == 1 - faits and faux.tags[3]["name"] == nom
+    assert [e["etat"] for e in d.lire("historique", [])] == ["fait"] * faits                # l'historique dit vrai
+
+
+def test_annuler_refuse_si_la_fiche_a_change(ecrit):
+    faux, faire, _ = ecrit
+    faire("tags_sauvegarder"), faire("tags_appliquer", ids='["1"]')
+    faux.tags[0]["aliases"] = [*faux.tags[0]["aliases"], "Ajout à la main"]
+    r = faire("tags_annuler", numeros="[1]")["output"]
+    assert r["faits"] == 0 and "modifiée depuis" in r["refuses"][0]["raison"] and faux.tags[0]["name"] == "Pipe"
+
+
+def test_sauvegarde_trop_vieille(ecrit):
+    _, faire, d = ecrit
+    d.ecrire("sauvegarde", {"date": "x", "a": 1})
+    assert "douze heures" in faire("tags_appliquer", ids='["1"]')["error"]

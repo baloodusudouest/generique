@@ -83,6 +83,21 @@ def main():
                 assert p.get_by_label("Nom français de Gym").input_value() == "Salle de sport !"
                 p.get_by_role("button", name="Même nom").click()
                 voir("collisions")
+            p.get_by_role("tab", name="Tags", exact=True).click()
+            if nom == "pc":
+                p.get_by_text("Écritures coupées").wait_for()
+                assert p.get_by_role("button", name="Sauvegarder Stash").is_disabled()
+                faux.plugins["Generique"] = {"ecritures": True}
+                p.get_by_role("tab", name="Mesures").click()
+                p.get_by_role("tab", name="Tags", exact=True).click()
+                p.get_by_role("button", name="Sauvegarder Stash").click()
+                p.get_by_text("sauvegarde faite").wait_for()
+                p.get_by_role("button", name="Appliquer tout (1)").click()
+                p.get_by_text("1 tag modifié.").wait_for()
+                assert any(t["name"] == "Salle de sport !" and t["aliases"] == ["Gym"] for t in faux.tags)
+            p.get_by_role("button", name="Faits (1)").click()
+            p.get_by_text("Historique : 1 changement").click()
+            voir("tags")
             assert not erreurs, erreurs
             p.close()
         nav.close()

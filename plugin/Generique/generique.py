@@ -1,4 +1,4 @@
-"""Générique 0.1.5 (étape 0b) : mesures, essai de traduction et lexique des tags. N'écrit rien dans Stash.
+"""Générique 0.2.0 (étape 1) : mesures, lexique, tags en français. Écrit dans Stash seulement si le réglage l'autorise.
 
 Bibliothèque standard seule : le script tourne dans le conteneur de Stash, qui le lance avec un JSON sur l'entrée
 standard : {"server_connection": {...}, "args": {"mode": …}}."""
@@ -9,15 +9,16 @@ import json
 import os
 import random
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from outils import empreintes, lexique as lx, mesures, traduction as tr  # noqa: E402
+from outils import empreintes, lexique as lx, mesures, tags as tg, traduction as tr  # noqa: E402
 from outils.donnees import Donnees, maintenant, normaliser  # noqa: E402
 from outils.lexique_base import CATEGORIES  # noqa: E402
 from outils.stash import Injoignable, Refus, Relais, Stash, journal, progression  # noqa: E402
 
-VERSION = "0.1.5"
+VERSION = "0.2.0"
 
 
 def relais_de(stash: Stash) -> tuple[Relais, dict]:
@@ -120,7 +121,7 @@ def lexique_proposer(stash: Stash, d: Donnees, args: dict) -> dict:
     relais, reglages = relais_de(stash)
     with d.verrou():
         lexique = d.lire("lexique", {})
-        reste = lx.proposer_base(tags, lexique, noms_reserves(reglages))
+        reste = lx.proposer_base(tags, lexique, noms_reserves(reglages), set(d.lire("categories", {}).values()))
         d.ecrire("lexique", lexique)
     message = f"{sum(1 for l in lexique.values() if l.get('fr'))} tags proposés par le lexique de départ"
     if not reste:
@@ -251,6 +252,40 @@ def lexique_coller(stash: Stash, d: Donnees, args: dict) -> dict:
     return {"message": message}
 
 
+def _liste(args: dict, cle: str) -> list:
+    v = args.get(cle)
+    v = json.loads(v) if isinstance(v, str) else v
+    if not isinstance(v, list):
+        raise Refus("Demande illisible.")
+    return v
+
+
+def tags_lire(stash: Stash, d: Donnees, args: dict) -> dict:
+    """Onglet Tags : ce qui serait écrit, et l'historique."""
+    s = d.lire("sauvegarde", {})
+    historique = d.lire("historique", [])
+    return {"ecritures": stash.ecritures_autorisees(), "par_appel": tg.PAR_APPEL, "sauvegarde": s.get("date"),
+            "sauvegarde_valable": time.time() - (s.get("a") or 0) <= tg.SAUVEGARDE_VALABLE,
+            "plan": tg.plan(d.lire("lexique", {}), tg.lire_tags(stash), d.lire("categories", {})),
+            "historique": [{"n": e["n"], "date": e["date"], "id": e["id"], "avant": e["avant"]["name"], "apres": e["apres"]["name"], "etat": e["etat"]}
+                           for e in reversed(historique)]}
+
+
+def tags_sauvegarder(stash: Stash, d: Donnees, args: dict) -> dict:
+    tg.sauvegarder(stash, d)
+    return {"message": "sauvegarde faite, dans le dossier de sauvegarde de Stash"}
+
+
+def tags_appliquer(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        return tg.appliquer(stash, d, [str(i) for i in _liste(args, "ids")])
+
+
+def tags_annuler(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        return tg.annuler(stash, d, [int(n) for n in _liste(args, "numeros")])
+
+
 def lire(stash: Stash, d: Donnees, args: dict) -> dict:
     """Tout ce que montre la page."""
     lexique = d.lire("lexique", {})
@@ -276,7 +311,8 @@ def lire(stash: Stash, d: Donnees, args: dict) -> dict:
     }
 
 
-MODES = {"calculer": calculer, "lire": lire, "essai_lancer": essai_lancer, "relever": relever, "voter": voter, "reveler": reveler,
+MODES = {"calculer": calculer, "lire": lire, "essai_lancer": essai_lancer, "relever": relever, "voter": voter, "reveler": reveler, "tags_lire": tags_lire, "tags_sauvegarder": tags_sauvegarder,
+         "tags_appliquer": tags_appliquer, "tags_annuler": tags_annuler,
          "lexique_proposer": lexique_proposer, "lexique_enregistrer": lexique_enregistrer, "lexique_copier": lexique_copier, "lexique_coller": lexique_coller}
 
 

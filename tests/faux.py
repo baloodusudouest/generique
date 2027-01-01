@@ -45,6 +45,8 @@ class Faux:
         self.ia = True
         self.modeles = ["translategemma:12b", "mistral-nemo:latest", "qwen2.5:14b", "qwen2.5:7b", "qwen2.5vl:7b"]
         self.plugins = {"PlexSync": {"adresse": "", "jeton": "j"}, "Bobine": {"nom_tag_film": "Mon Film"}}
+        self.ecritures: list = []
+        self.panne_ecriture = ""
         self.operation = None                                  # pour la page : fonction(args) → sortie du script
         faux = self
 
@@ -91,7 +93,30 @@ class Faux:
     def connexion(self, dossier):
         return {"Scheme": "http", "Host": "0.0.0.0", "Port": self.port, "Dir": str(dossier)}
 
+    def ecrire(self, q, v):
+        """Mêmes règles que Stash : nom et alias uniques (sans casse), alias égal au nom ignoré."""
+        self.ecritures.append((q.split("(")[0], v["i"]))
+        if self.panne_ecriture == "avant":
+            return {"errors": [{"message": "base verrouillée"}]}
+        i = v["i"]
+        if "backupDatabase" in q:
+            return {"data": {"backupDatabase": None}}
+        noms = [i["name"], *i.get("aliases", [])]
+        for t in self.tags:
+            if t["id"] != i.get("id") and {n.lower() for n in noms} & {n.lower() for n in [t["name"], *t["aliases"]]}:
+                return {"errors": [{"message": f"tag with name '{t['name']}' already exists"}]}
+        if "tagCreate" in q:
+            self.tags.append(tag(900 + len(self.tags), i["name"], 0))
+            return {"data": {"tagCreate": self.tags[-1]}}
+        t = next(t for t in self.tags if t["id"] == i["id"])
+        t.update(name=i["name"], aliases=[a for a in i["aliases"] if a.lower() != i["name"].lower()], parents=[{"id": p} for p in i["parent_ids"]])
+        return {"errors": [{"message": "réponse perdue"}]} if self.panne_ecriture == "apres" else {"data": {"tagUpdate": t}}
+
     def graphql(self, q, v):
+        if q.startswith("mutation") and "runPlugin" not in q:
+            return self.ecrire(q, v)
+        if "findTag(" in q:
+            return {"data": {"findTag": next((t for t in self.tags if t["id"] == v["id"]), None)}}
         if "scrapeMultiScenes" in q:
             if v["e"] in self.bases_en_panne:
                 return {"errors": [{"message": "base en panne"}]}

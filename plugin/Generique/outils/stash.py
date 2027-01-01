@@ -1,4 +1,4 @@
-"""Accès à Stash (lecture seule : ce module n'a aucune fonction d'écriture) et au relais stash-plex."""
+"""Accès à Stash et au relais stash-plex. Écriture : trois textes fixes, et seulement si le réglage l'autorise."""
 
 from __future__ import annotations
 
@@ -18,6 +18,12 @@ def journal(niveau: str, texte: str) -> None:
 
 def progression(fraction: float) -> None:
     journal("p", str(max(0.0, min(1.0, fraction))))
+
+
+MUT_SAUVEGARDE = "mutation S($i: BackupDatabaseInput!) { backupDatabase(input: $i) }"
+MUT_TAG_CREER = "mutation C($i: TagCreateInput!) { tagCreate(input: $i) { id name } }"
+MUT_TAG_MODIFIER = "mutation T($i: TagUpdateInput!) { tagUpdate(input: $i) { id name aliases parents { id } } }"
+MUTATIONS = {MUT_SAUVEGARDE, MUT_TAG_CREER, MUT_TAG_MODIFIER}
 
 
 class Injoignable(Exception):
@@ -65,7 +71,21 @@ class Stash:
 
     def requete(self, texte: str, variables: dict | None = None, delai: float = 120, essais: int = 2) -> dict:
         if not texte.lstrip().startswith("query"):
-            raise ValueError("Générique 0.1 ne fait que lire Stash")
+            raise ValueError("une écriture passe par ecrire()")
+        return self._envoyer(texte, variables, delai, essais)
+
+    def ecritures_autorisees(self) -> bool:
+        """Réglages › Plugins › Générique › « Autoriser les écritures » ; absent : non."""
+        return (self.reglages_des_plugins().get("Generique") or {}).get("ecritures") is True
+
+    def ecrire(self, texte: str, variables: dict, delai: float = 60) -> dict:
+        if texte not in MUTATIONS:
+            raise ValueError("écriture inconnue")
+        if not self.ecritures_autorisees():
+            raise Refus("Écritures coupées : Réglages › Plugins › Générique › Autoriser les écritures.")
+        return self._envoyer(texte, variables, delai, 1)          # jamais deux fois : l'appelant relit en cas de doute
+
+    def _envoyer(self, texte: str, variables: dict | None, delai: float, essais: int) -> dict:
         d = _poster(self.url, {"query": texte, "variables": variables or {}}, self.entetes, delai, essais)
         if d.get("errors"):
             raise Injoignable(str(d["errors"])[:300])

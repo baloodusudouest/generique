@@ -2,11 +2,12 @@
 
 Plugin pour **Stash** (0.31 ou plus) qui identifie les scènes et améliore tags, performers et studios. Pensé pour une collection porno gay et pour des fiches en français.
 
-**0.1 est une version de mesure : elle n'écrit rien dans Stash.** Elle sert à décider, chiffres en main, avant d'écrire quoi que ce soit.
+**Les écritures sont coupées par défaut** : sans le réglage « Autoriser les écritures », le plugin ne fait que lire.
 
 ## Ce que fait la page « Générique »
 - **Mesures** : scènes sans lien, celles que StashDB et ThePornDB reconnaissent par leur empreinte (même fichier, ou même image confirmée par plusieurs personnes et de durée proche), champs vides, doublons possibles, temps de validation estimé.
 - **Lexique des tags** : nom français et catégorie proposés pour chaque tag (lexique de départ, sinon IA locale), à valider ligne par ligne ou par page ; les tags qui auraient le même nom sont signalés. Tout le lexique se copie et se recolle en texte.
+- **Tags** : écrit dans Stash les lignes validées (nom français, anglais en alias, catégorie en tag parent), après une sauvegarde, avec retour en arrière.
 
 ## Installation
 1. Stash › Réglages › Plugins › *Available Plugins* › **Add Source** : `https://raw.githubusercontent.com/baloodusudouest/generique/index/index.yml`, puis installer « Générique ».

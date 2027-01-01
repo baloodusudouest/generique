@@ -1,5 +1,12 @@
 # Changements
 
+## 0.2.0 — 01/01/2027
+Étape 1 : première version qui peut écrire dans Stash.
+- Onglet Tags : nom français, nom anglais en alias, catégorie en tag parent. Seules les lignes validées du lexique sont écrites.
+- Écritures coupées par défaut (Réglages › Plugins › Générique) ; sauvegarde de la base exigée, de moins de douze heures ; essai sur cinq petits tags ; arrêt possible ; historique avec retour en arrière, tag par tag ou en entier.
+- Fiche relue juste avant d'écrire ; nom déjà pris, tag renommé entre-temps ou doublon à fusionner : jamais écrit. Un parent posé à la main reste.
+- Trois écritures possibles en tout : sauvegarder, créer un tag de catégorie, modifier un tag (un test le prouve).
+
 ## 0.1.5 — 01/01/2027
 - Lexique collé : « ? » à la place du numéro retrouve le tag par son nom exact ; « fusion : X » note un doublon à fusionner plus tard, affiché sur la ligne.
 
