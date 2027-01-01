@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from .donnees import normaliser
-from .lexique_base import BASE, CATEGORIES
+from .lexique_base import AMBIGUS, BASE, CATEGORIES, JARGON
 from .traduction import CONSIGNE_TAGS, MINEUR, cle, lire_json
 
 PAR_LOT = 20
@@ -125,8 +125,9 @@ def enregistrer(lexique: dict, lignes: list[dict]) -> int:
 
 def pour_traduire(lexique: dict) -> dict[str, tuple[str | None, str]]:
     """Lexique donné aux traductions : la base, corrigée par ce qui a été validé."""
-    res = dict(BASE_N)
+    res = {k: v for k, v in BASE_N.items() if k not in AMBIGUS}
+    res.update({k: (fr, "") for k, fr in JARGON.items()})
     for l in lexique.values():
-        if l.get("valide"):
+        if l.get("valide") and normaliser(l["en"]) not in AMBIGUS:
             res[normaliser(l["en"])] = (None if l["garder"] else l["fr"], l["categorie"])
     return res

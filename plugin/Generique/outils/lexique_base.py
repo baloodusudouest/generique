@@ -48,3 +48,21 @@ BASE: dict[str, tuple[str | None, str]] = {
     "feature": ("Long métrage", X), "compilation": ("Compilation", X), "behind the scenes": ("Coulisses", X),
     "interview": ("Interview", X), "vintage": ("Vintage", X), "slow motion": ("Ralenti", X), "virtual reality": ("Réalité virtuelle", X),
 }
+
+# Jargon des résumés : il passe avant les noms de tags, parce qu'une phrase ne se traduit pas comme une étiquette.
+JARGON: dict[str, str | None] = {
+    "bottom": "passif", "bottoms": "passifs", "power bottom": "passif insatiable", "top": "actif (seulement pour le rôle)",
+    "tops": "actifs (seulement pour le rôle)", "hunk": "beau mec musclé", "hunks": "beaux mecs musclés", "stud": "étalon",
+    "studs": "étalons", "pup": "pup (jeu de rôle, pas un animal)", "muscle daddy": "daddy musclé", "good boy": "bon mec",
+    "dick": "bite", "cock": "bite", "dicks": "bites", "cocks": "bites", "big dick": "grosse bite", "big cock": "grosse bite",
+    "ass": "cul", "hole": "trou", "balls": "couilles", "blowjob": "pipe", "blowjobs": "pipes", "handjob": "branlette",
+    "cum": "sperme", "cums": "jouit", "jizz": "sperme", "load": "giclée de sperme", "loads": "giclées de sperme",
+    "precum": "liquide séminal", "breeds": "remplit de sperme", "raw": "sans capote", "rims": "lèche le cul de",
+    "rim": "lécher le cul de", "rimming": "léchage de cul", "fucks": "baise", "fucking": "baise", "pounds": "défonce",
+    "drills": "défonce", "slams": "défonce", "jacks": "branle", "strokes": "caresse", "gags": "s'étouffe", "horny": "excité",
+    "surrenders his": "offre son", "gives up his": "offre son", "offers up his": "offre son", "dick print": "forme de sa bite",
+    "stranger": "inconnu", "girlfriend": "petite amie", "fantasy": "fantasme", "house husband": "homme au foyer",
+    "house husbands": "hommes au foyer", "flip fuck": None, "flip flop": None,
+}
+# Justes pour un tag, faux dans une phrase (« straight up his ass », « cut abs ») : jamais donnés pour un résumé.
+AMBIGUS = {"straight", "cut", "smooth", "feature", "facial", "black", "wolf", "riding", "public", "oral", "car", "suit"}

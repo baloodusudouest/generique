@@ -1,4 +1,4 @@
-"""Générique 0.1.1 (étape 0b) : mesures, essai de traduction et lexique des tags. N'écrit rien dans Stash.
+"""Générique 0.1.2 (étape 0b) : mesures, essai de traduction et lexique des tags. N'écrit rien dans Stash.
 
 Bibliothèque standard seule : le script tourne dans le conteneur de Stash, qui le lance avec un JSON sur l'entrée
 standard : {"server_connection": {...}, "args": {"mode": …}}."""
@@ -17,7 +17,7 @@ from outils.donnees import Donnees, maintenant, normaliser  # noqa: E402
 from outils.lexique_base import CATEGORIES  # noqa: E402
 from outils.stash import Injoignable, Refus, Relais, Stash, journal, progression  # noqa: E402
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 
 def relais_de(stash: Stash) -> tuple[Relais, dict]:
@@ -42,6 +42,10 @@ def calculer(stash: Stash, d: Donnees, args: dict) -> dict:
     return res
 
 
+def deja_vus(essai: dict) -> set[str]:
+    return set(essai.get("vus") or []) | {f["id"] for f in essai.get("fiches") or []}
+
+
 def _calculer(stash: Stash, d: Donnees) -> dict:
     journal("i", f"Générique {VERSION} : calcul à blanc, rien n'est écrit dans Stash")
     scenes = mesures.lire_scenes(stash, lambda f: progression(0.3 * f))
@@ -63,7 +67,7 @@ def _calculer(stash: Stash, d: Donnees) -> dict:
     d.ecrire("mesures", {"version": VERSION, "resume": resume, "exemples": mesures.exemples(scenes, trouves)})
     d.ecrire("echantillon", [{"id": s["id"], "titre": s.get("title") or "", "texte": s["details"],
                               "studio": (s.get("studio") or {}).get("name") or "",
-                              "noms": [p["name"] for p in s.get("performers") or []]} for s in tr.choisir(scenes)])
+                              "noms": [p["name"] for p in s.get("performers") or []]} for s in tr.choisir(scenes, deja=deja_vus(d.lire("essai", {})))])
     progression(1)
     c = resume["scenes"]["classes"]
     journal("i", f"Générique : {len(scenes)} scènes, {len(non_liees)} sans lien — exactes {c.get('exacte', 0)}, "
@@ -78,7 +82,7 @@ def essai_lancer(stash: Stash, d: Donnees, args: dict) -> dict:
         raise Refus("Aucun résumé à essayer : lance d'abord le calcul à blanc.")
     relais, _ = relais_de(stash)
     etat = relais.etat()
-    modeles = tr.modeles_de_texte(etat.get("modeles") or [])
+    modeles = tr.modeles_de_l_essai(etat.get("modeles") or [])
     if not modeles:
         raise Refus("L'IA du PC ne répond pas ou n'a aucun modèle de texte : allume le PC, puis relance l'essai.")
     vocabulaire = lx.pour_traduire(d.lire("lexique", {}))
@@ -93,11 +97,13 @@ def essai_lancer(stash: Stash, d: Donnees, args: dict) -> dict:
                      for m in modeles]
     relais.deposer(demandes)
     with d.verrou():
-        avant = d.lire("essai", {}).get("votes") or {}
+        ancien = d.lire("essai", {})
+        avant = ancien.get("votes") or {}
         cles = {f["id"]: {v["cle"] for v in f["versions"]} for f in fiches}
         votes = {i: c for i, c in avant.items() if c in cles.get(i, ())}       # même texte, même modèle : le choix tient
-        d.ecrire("essai", {"date": maintenant(), "modeles": modeles, "fiches": fiches, "votes": votes})
-    return {"message": f"{len(demandes)} traductions demandées au PC ({len(echantillon)} résumés, {len(modeles)} modèles)"}
+        d.ecrire("essai", {"date": maintenant(), "modeles": modeles, "fiches": fiches, "votes": votes,
+                           "vus": sorted(deja_vus(ancien))})
+    return {"message": f"{len(demandes)} traductions demandées au PC ({len(echantillon)} résumés, {len(modeles)} modèle{'s' if len(modeles) > 1 else ''})"}
 
 
 def lexique_proposer(stash: Stash, d: Donnees, args: dict) -> dict:
@@ -136,7 +142,7 @@ def controles_a_jour(essai: dict) -> dict:
     for f in essai.get("fiches") or []:
         for v in f["versions"]:
             if v.get("etat") == "fait":
-                v["defauts"] = tr.controler(f["texte"], v.get("resume") or "", f["noms"])
+                v["defauts"] = tr.controler(f["texte"], v.get("resume") or "", f["noms"], v.get("titre") or "")
     return essai
 
 
@@ -160,7 +166,7 @@ def relever(stash: Stash, d: Donnees, args: dict) -> dict:
                 if r["etat"] == "fait":
                     v["titre"], v["resume"] = tr.lire_fiche(r["texte"])
                     v["relue"] = True
-                    v["defauts"] = tr.controler(f["texte"], v["resume"], f["noms"])
+                    v["defauts"] = tr.controler(f["texte"], v["resume"], f["noms"], v["titre"])
                 else:
                     v["titre"], v["resume"], v["defauts"] = "", "", [r["texte"] or "échec"]
         if essai:
@@ -227,8 +233,9 @@ def lire(stash: Stash, d: Donnees, args: dict) -> dict:
     votes = essai.get("votes") or {}
     tout_vote = bool(essai.get("fiches")) and len(votes) >= len(essai["fiches"])
     return {
-        "version": VERSION, "calcul": d.lire("calcul", None), **d.lire("mesures", {"resume": None, "exemples": []}),
+        **d.lire("mesures", {"resume": None, "exemples": []}), "version": VERSION, "calcul": d.lire("calcul", None),
         "essai": {"date": essai.get("date"), "votes": votes, "nombre": len(essai.get("fiches") or []),
+                  "seul": len(essai.get("modeles") or []) == 1,
                   "echantillon": len(d.lire("echantillon", [])),
                   "fiches": [{**f, "versions": [{k: x for k, x in v.items() if k != "modele" or tout_vote}
                                                 for v in f["versions"]]} for f in essai.get("fiches") or []],

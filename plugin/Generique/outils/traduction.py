@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import random
@@ -10,6 +11,7 @@ import re
 from .donnees import normaliser
 
 NB_ESSAIS = 20
+MODELE_RETENU = "mistral-nemo"      # essai du 01/01/2027 : meilleur sur 17 textes sur 20
 MOTS_ANGLAIS = {"the", "and", "with", "his", "him", "this", "that", "from", "they", "their", "then", "when", "who",
                 "into", "until", "while", "but", "has", "have", "are", "was", "gets", "for", "as", "he", "on", "to"}
 REFUS = re.compile(r"je ne (?:peux|suis) pas|désolé|je refuse|contenu (?:inapproprié|explicite)|i can(?:'|no)t|i'm sorry"
@@ -24,18 +26,22 @@ VIOLENCE_EN = re.compile(r"\b(?:rap(?:e|es|ed|ing|ists?)|violat\w*|molest\w*|non
 ANGLAIS_OUBLIE = {"stranger", "load", "loads", "enormous", "huge", "bottom", "bottoms", "ass", "cock", "dick", "cum", "precum",
                   "hole", "mouth", "throat", "guy", "guys", "dude", "dudes", "lad", "lads", "boy", "boys", "fuck", "fucking",
                   "fucks", "fucked", "suck", "sucks", "sucking", "horny", "thick", "tight", "deep", "hairy", "smooth", "again",
-                  "before", "after", "while", "with", "the", "and", "his", "him"}
+                  "hunk", "hunks", "stud", "studs", "jizz", "raw", "sequel", "girlfriend", "boyfriend", "birch", "till", "before", "after", "while", "with", "the", "and", "his", "him"}
 MOT_EN_LY = re.compile(r"[a-z]{3,}ly")
 
 CONSIGNE = """Tu traduis de l'anglais vers le français des fiches de films pornographiques gays destinées à une vidéothèque privée.
-Tous les participants sont des hommes adultes, acteurs professionnels ou amateurs majeurs.
+Tous les participants sont des hommes adultes, acteurs professionnels ou amateurs majeurs, et tout est consenti.
 Règles :
-- Traduis fidèlement, phrase par phrase. N'ajoute rien, ne résume pas, n'explique pas, n'adoucis pas le registre : un texte cru reste cru.
+- Traduis le sens exact, phrase par phrase, dans un français naturel et correct. N'ajoute rien, n'oublie rien, ne résume pas.
+- Garde le registre cru de l'anglais : « bite », « cul », « baiser », « sucer », « défoncer ». N'ajoute jamais une violence absente du texte : « hard fucking » est une baise intense, jamais un viol.
+- Vérifie qui fait quoi à qui : ne change ni celui qui pénètre, ni celui qui est pénétré, ni celui qui suce.
+- Aucun mot anglais ne doit rester dans le résumé, sauf les noms propres et ces mots du milieu : {gardes}.
 - Tous les accords se font au masculin.
-- Garde exactement les noms des acteurs, des studios et des séries.
-- « boy », « boys », « guy », « dude », « lad » se traduisent par « mec », « gars » ou « jeune homme », jamais par un mot qui désigne un enfant ou un adolescent.
-- Garde en anglais ces mots du milieu : {gardes}.
-- Traduis ainsi : {traduits}.
+- Recopie lettre pour lettre les noms des acteurs, des personnages, des studios et des séries.
+- « boy », « guy », « dude », « lad » se traduisent par « mec » ou « gars », jamais par un mot qui désigne un enfant ou un adolescent (pas de « garçon »).
+- Garde les mêmes paragraphes.
+- Titre : traduis-le, mais garde tels quels les noms propres et les noms de séries ; « Part 2 » devient « partie 2 », « Scene 6 » devient « scène 6 ».
+- Vocabulaire à employer, en l'accordant : {traduits}.
 Réponds seulement par un objet JSON : {{"titre": "titre traduit", "resume": "texte traduit"}}"""
 
 CONSIGNE_TAGS = """Tu prépares le lexique français des tags d'une vidéothèque pornographique gay privée. Tous les participants sont des hommes adultes.
@@ -67,9 +73,10 @@ def consigne_resume(texte: str, lexique: dict[str, tuple[str | None, str]]) -> s
     return CONSIGNE.format(gardes=", ".join(gardes[:40]) or "aucun", traduits=" ; ".join(traduits[:40]) or "libre")
 
 
-def choisir(scenes: list[dict], nombre: int = NB_ESSAIS) -> list[dict]:
-    """Vingt résumés anglais de longueurs et de studios variés ; toujours les mêmes pour une même collection."""
-    bons = [s for s in scenes if 200 <= len(s.get("details") or "") <= 2500 and est_anglais(s["details"])]
+def choisir(scenes: list[dict], nombre: int = NB_ESSAIS, deja: set[str] = frozenset()) -> list[dict]:
+    """Vingt résumés anglais de longueurs et de studios variés ; toujours les mêmes pour une même collection.
+    `deja` : textes d'un essai précédent, écartés, car la consigne a été réglée dessus."""
+    bons = [s for s in scenes if s["id"] not in deja and 200 <= len(s.get("details") or "") <= 2500 and est_anglais(s["details"])]
     bons.sort(key=lambda s: (len(s["details"]), int(s["id"])))
     hasard, res, vus = random.Random(len(bons)), [], set()
     for i in range(nombre):
@@ -86,8 +93,14 @@ def modeles_de_texte(modeles: list[str]) -> list[str]:
     """Modèles à comparer : ceux du PC, sans ceux qui servent à voir des images ou à indexer. Trois au plus."""
     bons = [m for m in modeles if not re.search(r"vl|vision|llava|embed|bge|minilm|coder", m, re.I)]
     def rang(m):
-        return next((i for i, p in enumerate(("qwen2.5:14b", "mistral-nemo", "qwen2.5:7b")) if m.startswith(p)), 9), m
+        return next((i for i, p in enumerate((MODELE_RETENU, "qwen2.5:14b", "qwen2.5:7b")) if m.startswith(p)), 9), m
     return sorted(bons, key=rang)[:3]
+
+
+def modeles_de_l_essai(modeles: list[str]) -> list[str]:
+    """Le modèle retenu seul ; les autres ne reviennent que s'il manque sur le PC."""
+    bons = modeles_de_texte(modeles)
+    return [m for m in bons if m.startswith(MODELE_RETENU)][:1] or bons
 
 
 def lire_json(texte: str) -> dict | None:
@@ -129,11 +142,20 @@ def lire_fiche(reponse: str) -> tuple[str, str]:
 def anglais_oublie(source: str, traduit: str, noms: list[str]) -> list[str]:
     """Mots anglais laissés au milieu du français : présents en minuscules des deux côtés, hors noms propres."""
     des_noms = {m for nom in noms for m in mots(nom)}
-    en, fr = (set(re.findall(r"(?<![\w'’-])[a-z]+(?![\w'’-])", x)) for x in (source, traduit))
+    sans_jargon = (re.sub(r"flip[ -]?fuck\w*", " ", x) for x in (source, traduit))
+    en, fr = (set(re.findall(r"(?<![\w-])[a-z]+(?![\w-])", x)) for x in sans_jargon)
     return sorted(m for m in en & fr if m not in des_noms and (m in ANGLAIS_OUBLIE or MOT_EN_LY.fullmatch(m)))
 
 
-def controler(source: str, traduit: str, noms: list[str]) -> list[str]:
+def noms_modifies(source: str, traduit: str) -> list[str]:
+    """« Marco Lorenzen » devenu « Marco Lorenzan » : même prénom, nom presque pareil."""
+    paire = re.compile(r"\b([A-ZÀ-Ý][\wà-ÿ]+) (?=([A-ZÀ-Ý][\wà-ÿ]{3,}))")
+    en, fr = ({m.groups() for m in paire.finditer(x)} for x in (source, traduit))
+    return sorted({f"{p} {n} → {p} {n2}" for p, n in en - fr for p2, n2 in fr - en
+                   if p == p2 and difflib.SequenceMatcher(None, n, n2).ratio() >= 0.75})
+
+
+def controler(source: str, traduit: str, noms: list[str], titre: str = "") -> list[str]:
     """Défauts visibles sans comprendre le texte. Liste vide : rien d'anormal (le sens reste à juger)."""
     if not (traduit or "").strip():
         return ["vide ou illisible"]
@@ -154,8 +176,10 @@ def controler(source: str, traduit: str, noms: list[str]) -> list[str]:
                      if len(p) > 2 and f" {p} " in n_source and p not in n_traduit})
     if perdus:
         d.append("nom disparu : " + ", ".join(perdus))
-    if MINEUR.search(traduit):
+    if modifies := noms_modifies(source, traduit):
+        d.append("nom modifié : " + ", ".join(modifies))
+    if MINEUR.search(f"{titre} {traduit}"):
         d.append("mot à corriger (âge)")
-    if VIOLENCE.search(traduit) and not VIOLENCE_EN.search(source):
+    if VIOLENCE.search(f"{titre} {traduit}") and not VIOLENCE_EN.search(source):
         d.append("violence ajoutée")
     return d

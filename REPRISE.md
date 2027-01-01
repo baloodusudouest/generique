@@ -2,13 +2,13 @@
 
 À lire en premier. L'installation réelle est décrite dans le coffre « Maison » (privé) ; cadrage : projet Claude `claude/generique-dossier.md` et `claude/generique-conseil.md`.
 
-## État (01/01/2027) : 0.1.1, étape 0b
+## État (01/01/2027) : 0.1.2, étape 0b
 - `generique.py` : opérations de la page (`MODES`). `outils/` : `stash` (lecture, relais), `empreintes`, `mesures`, `traduction`, `lexique`, `lexique_base`, `donnees`.
 - Les clés des bases ne sont jamais lues : Stash interroge lui-même StashDB et ThePornDB (`scrapeMultiScenes`).
 - Traductions : déposées chez stash-plex 0.15.0 (`/traduire`), relevées par la page toutes les dix secondes.
 - Tags de Bobine (« Bobine : … » et les noms choisis dans ses réglages) : jamais dans le lexique, stash-plex les lit par leur nom.
 - Vrai Stash, 01/01/2027 : calcul réussi (les deux bases répondent), essai de traduction commencé. Vu : un « viol » inventé, des mots laissés en anglais, des réponses sous une autre clé que « resume ».
-- Après l'essai : durcir la consigne (jamais de violence ajoutée, aucun mot anglais hors jargon), puis retraduire l'échantillon avec le seul modèle retenu.
+- mistral-nemo retenu (lecture de Claude, pas encore confirmée par Julien) ; consigne réécrite en 0.1.2, à juger sur vingt textes neufs.
 - **Jamais essayé sur un vrai Stash** : relecture des réponses vides (0.1.1), propositions de tags.
 
 ## Ensuite

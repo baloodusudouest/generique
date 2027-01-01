@@ -1,4 +1,4 @@
-"""Générique 0.1.1 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
+"""Générique 0.1.2 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
 
 import json
 import pathlib
@@ -61,6 +61,7 @@ def test_classer(resultats, classe):
 
 def test_calcul_complet_sans_rien_ecrire(banc):
     faux, faire, dossier = banc
+    faux.modeles = ["qwen2.5:14b", "qwen2.5:7b"]
     assert faire("calculer") == {"output": {"message": "calcul terminé"}}
     d = faire("lire")["output"]
     s = d["resume"]["scenes"]
@@ -97,6 +98,7 @@ def test_base_arretee_apres_trois_erreurs(banc):
 
 def test_essai_a_l_aveugle_votes_et_bilan(banc):
     faux, faire, _ = banc
+    faux.modeles = ["llama3:8b", "qwen2.5:14b", "qwen2.5:7b", "qwen2.5vl:7b"]                  # modèle retenu absent
     assert "calcul à blanc" in faire("essai_lancer")["error"]
     faire("calculer")
     assert "60 traductions" in faire("essai_lancer")["output"]["message"]                  # 3 modèles, sans le modèle d'images
@@ -240,7 +242,8 @@ def test_tag_renomme_dans_stash_garde_son_travail(banc):
 
 
 def test_refaire_l_essai_garde_les_choix(banc):
-    _, faire, _ = banc
+    faux, faire, _ = banc
+    faux.modeles = ["qwen2.5:14b", "qwen2.5:7b"]
     faire("calculer"), faire("essai_lancer"), faire("relever")
     f = faire("lire")["output"]["essai"]["fiches"][0]
     faire("voter", id=f["id"], choix=f["versions"][1]["cle"])
@@ -310,6 +313,7 @@ def test_violence_ajoutee_et_anglais_oublie():
 def test_reponses_vides_relues_sans_redemander_au_pc(banc):
     """Un essai fait en 0.1.0 : les réponses mal lues sont reprises chez stash-plex, les choix restent."""
     faux, faire, dossier = banc
+    faux.modeles = ["qwen2.5:14b", "qwen2.5:7b"]
     faire("calculer"), faire("essai_lancer"), faire("relever")
     d = Donnees(faux.connexion(dossier))
     essai = d.lire("essai", {})
@@ -328,3 +332,44 @@ def test_reponses_vides_relues_sans_redemander_au_pc(banc):
     w = next(x for x in s["essai"]["fiches"] if x["id"] == f["id"])["versions"][0]
     assert w["resume"] == bon and "vide ou illisible" not in w["defauts"]
     assert s["essai"]["votes"] == {f["id"]: f["versions"][1]["cle"]} and len(faux.demandes) == avant
+
+
+# --- après le premier essai : un seul modèle, consigne réglée, textes neufs -----------------------------------
+
+def test_second_essai_modele_retenu_et_textes_neufs(banc):
+    faux, faire, _ = banc
+    faire("calculer")
+    assert "20 traductions demandées au PC (20 résumés, 1 modèle)" in faire("essai_lancer")["output"]["message"]
+    assert {x["modele"] for x in faux.demandes.values()} == {"mistral-nemo:latest"}
+    faire("relever")
+    un = faire("lire")["output"]["essai"]
+    assert un["seul"] and {len(f["versions"]) for f in un["fiches"]} == {1}
+    faire("calculer"), faire("essai_lancer")
+    deux = {f["id"] for f in faire("lire")["output"]["essai"]["fiches"]}
+    assert len(deux) == 20 and not deux & {f["id"] for f in un["fiches"]}
+    faire("calculer"), faire("essai_lancer")                                                  # il ne reste que 11 textes neufs
+    trois = {f["id"] for f in faire("lire")["output"]["essai"]["fiches"]}
+    assert trois and not trois & (deux | {f["id"] for f in un["fiches"]})
+
+
+def test_version_affichee_est_celle_du_plugin(banc):
+    faux, faire, dossier = banc
+    faire("calculer")
+    d = Donnees(faux.connexion(dossier))
+    d.ecrire("mesures", {**d.lire("mesures", {}), "version": "0.0.1"})
+    assert faire("lire")["output"]["version"] == generique.VERSION
+
+
+def test_consigne_des_resumes():
+    c = tr.consigne_resume("The bottom takes it straight up his ass, then a flip fuck.", lx.pour_traduire({}))
+    assert "bottom = passif" in c and "ass = cul" in c and "flip fuck" in c and "straight = " not in c and "Fesses" not in c
+    c = tr.consigne_resume("A bottom", lx.pour_traduire({"1": {"en": "Bottom", "fr": "Receveur", "garder": False, "categorie": "Pratiques", "valide": True}}))
+    assert "bottom = Receveur" in c
+
+
+def test_noms_modifies_et_anglais_apres_apostrophe():
+    en = "Marco Lorenzen and Sir Peter watch the boat while his ass rests on the chair, and a flip fuck is told by the two friends."
+    fr = "Marco Lorenzan et Sir Peter regardent le bateau pendant que l'ass repose sur la chaise, et les deux amis racontent un flip fuck."
+    assert tr.controler(en, fr, []) == ["mot resté en anglais : ass", "nom modifié : Marco Lorenzen → Marco Lorenzan"]
+    assert tr.noms_modifies("Scandal in the Vatican, The Swiss Guard", "Scandale au Vatican, La Garde Suisse") == []
+    assert tr.controler(en, fr, [], titre="Les garçons")[-1] == "mot à corriger (âge)"

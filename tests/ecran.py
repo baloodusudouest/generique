@@ -2,6 +2,7 @@
 Usage : python tests/ecran.py <node_modules avec react@17 react-dom@17 react-router-dom@5 bootstrap@4> <dossier des captures>"""
 
 import pathlib
+import re
 import sys
 import tempfile
 
@@ -63,11 +64,11 @@ def main():
             voir("mesures")
             p.get_by_role("tab", name="Traductions").click()
             p.get_by_role("button", name="Traduire vingt" if nom == "pc" else "Refaire").click()
-            p.get_by_role("button", name="La meilleure").first.wait_for(timeout=20000)
+            p.get_by_role("button", name=re.compile("^Convient")).first.wait_for(timeout=20000)
             voir("traductions")
             for i in range(20):
                 p.locator(".gen-versions").nth(i).get_by_role("button").first.click()
-                p.locator(".gen-versions").nth(i).get_by_role("button", name="Choisie").wait_for()
+                p.locator(".gen-versions").nth(i).get_by_role("button", name="Convient : noté").wait_for()
             p.get_by_text("Secondes par texte").wait_for()
             voir("bilan")
             p.get_by_role("tab", name="Lexique").click()

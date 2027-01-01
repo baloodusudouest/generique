@@ -1,4 +1,4 @@
-// Générique 0.1.1 — page /plugin/generique de Stash : mesures, essai de traduction, lexique des tags.
+// Générique 0.1.2 — page /plugin/generique de Stash : mesures, essai de traduction, lexique des tags.
 // Sans JSX ni construction : React de Stash par PluginApi. Rien n'est écrit dans Stash : les choix vont dans les
 // fichiers du plugin, par generique.py.
 (function () {
@@ -149,22 +149,22 @@
         h("span", null, essai.echantillon ? `${essai.echantillon} résumés choisis ; le PC doit être allumé.` : "Lance d'abord le calcul à blanc.")),
       essai.bilan ? h("section", { className: "gen-bloc gen-large" }, h("h4", null, "Résultat"),
         h("table", { className: "table table-sm gen-table" },
-          h("thead", null, h("tr", null, ["Modèle", "Préféré", "Avec un défaut", "Secondes par texte"].map((c) => h("th", { key: c }, c)))),
+          h("thead", null, h("tr", null, ["Modèle", essai.seul ? "Convient" : "Préféré", "Avec un défaut", "Secondes par texte"].map((c) => h("th", { key: c }, c)))),
           h("tbody", null, essai.bilan.slice().sort((a, b) => b.prefere - a.prefere).map((b) => h("tr", { key: b.modele },
             h("th", { scope: "row" }, b.modele), h("td", null, b.prefere), h("td", null, `${b.avec_defaut} / ${b.faites}`), h("td", null, String(b.secondes).replace(".", ",")))))))
-        : essai.nombre ? h("p", { className: "gen-note" }, `${faits} choix sur ${essai.nombre}. Les noms des modèles s'affichent à la fin, pour ne pas t'influencer.`) : null,
+        : essai.nombre ? h("p", { className: "gen-note" }, essai.seul ? `${faits} avis sur ${essai.nombre}.` : `${faits} choix sur ${essai.nombre}. Les noms des modèles s'affichent à la fin, pour ne pas t'influencer.`) : null,
       essai.fiches.map((f, n) => h("section", { key: f.id, className: "gen-bloc gen-large" },
         h("h4", null, `${n + 1}. `, h(Link, { to: `/scenes/${f.id}` }, f.titre || `scène ${f.id}`), f.studio ? ` — ${f.studio}` : ""),
         h("details", null, h("summary", null, "Texte anglais"), h("p", { lang: "en", className: "gen-texte" }, f.texte)),
         h("div", { className: "gen-versions" }, f.versions.map((v, i) => h("article", { key: v.cle, className: votes[f.id] === v.cle ? "gen-choisie" : "" },
-          h("header", null, h("b", null, `Version ${i + 1}`), v.modele ? h("small", null, v.modele) : null),
+          h("header", null, h("b", null, essai.seul ? "Traduction" : `Version ${i + 1}`), v.modele ? h("small", null, v.modele) : null),
           !v.etat ? h("p", { className: "gen-vide" }, "En attente du PC…") : h(React.Fragment, null,
             v.titre ? h("p", { className: "gen-titre" }, v.titre) : null, h("p", { className: "gen-texte" }, v.resume || "—"),
             (v.defauts || []).map((d) => h("div", { key: d }, pastille(d, "alerte"))),
             v.resume ? h("button", { className: "btn btn-sm btn-secondary", "aria-pressed": votes[f.id] === v.cle, onClick: () => voter(f.id, v.cle) },
-              votes[f.id] === v.cle ? "Choisie" : "La meilleure") : null)))),
+              essai.seul ? (votes[f.id] === v.cle ? "Convient : noté" : "Convient") : votes[f.id] === v.cle ? "Choisie" : "La meilleure") : null)))),
         f.versions.every((v) => v.etat) ? h("button", { className: "btn btn-sm btn-link", "aria-pressed": votes[f.id] === "aucune", onClick: () => voter(f.id, "aucune") },
-          votes[f.id] === "aucune" ? "Aucune ne convient (choisi)" : "Aucune ne convient") : null)));
+          essai.seul ? (votes[f.id] === "aucune" ? "Ne convient pas : noté" : "Ne convient pas") : votes[f.id] === "aucune" ? "Aucune ne convient (choisi)" : "Aucune ne convient") : null)));
   }
 
   // --- onglet Lexique -------------------------------------------------------------------------------------

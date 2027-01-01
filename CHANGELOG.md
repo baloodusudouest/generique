@@ -1,5 +1,12 @@
 # Changements
 
+## 0.1.2 — 01/01/2027
+- Essai suivant avec le seul modèle mistral-nemo (meilleur sur 17 textes sur 20 au premier essai) ; les autres ne servent que s'il manque.
+- Consigne réécrite : registre cru, « bottom » = passif, « top » = actif, qui fait quoi à qui, jamais de violence ajoutée, aucun mot anglais, titres traduits sauf séries et noms. Jargon des résumés séparé des noms de tags.
+- Vingt textes neufs après un nouveau calcul : la consigne n'est pas jugée sur les textes qui ont servi à la régler.
+- Nouveau contrôle « nom modifié » ; « mot resté en anglais » vu aussi après une apostrophe ; le titre est contrôlé (âge, violence).
+- Corrigé : la page affichait la version du dernier calcul au lieu de celle du plugin.
+
 ## 0.1.1 — 01/01/2027
 Premier essai réel de traduction.
 - Corrigé : un résumé rendu sous la clé « résumé » (avec accent), « Titre », en liste ou sous un autre nom était pris pour « vide ou illisible ». Les réponses déjà reçues vides sont relues chez stash-plex, sans nouvelle traduction ; les choix restent.
