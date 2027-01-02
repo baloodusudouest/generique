@@ -9,7 +9,7 @@ import time
 
 from .donnees import normaliser
 
-# Scrapers bâtis sur AyloAPI : poids déjà en kilos divisé encore par 2,205 ; « measurements » d'un homme = longueur du pénis en pouces.
+# Scrapers bâtis sur AyloAPI : « measurements » d'un homme = longueur du pénis en pouces.
 AYLO = {"men.com", "bromo", "sean cody", "reality dudes", "gay wire", "czech hunter (bigstr)", "why not bi", "trans angels", "nextdoorhobby", "blackmaleme", "squirted",
         "mile high media (gay)", "mile high media (bi and trans)", "mile high media (straight)", "babes", "bangbros", "brazzers", "deviante", "digital playground", "erito",
         "fakehub", "hentai pros", "killergram", "letsdoeit", "metro hd", "mofos", "mypervyfamily", "property sex", "reality kings", "sexy hub", "touchmywife",
@@ -49,6 +49,25 @@ def _nombre(v) -> float:
     return float(m.group().replace(",", ".")) if m else 0
 
 
+def poids(kilos: float, taille: float) -> float | None:
+    """Poids en kilos. Erreur d'unité corrigée seulement si la taille ne laisse qu'une lecture possible ; sinon rien.
+
+    190 pour 183 cm : des livres prises pour des kilos (86). 34 pour 180 cm : des kilos divisés comme des livres (75)."""
+    if not taille:
+        return kilos if 45 <= kilos <= 130 else None
+    def imc(k):
+        return k / (taille / 100) ** 2
+    if 17.5 <= imc(kilos) <= 40:
+        return kilos
+    autre = kilos / 2.2046 if imc(kilos) > 45 else kilos * 2.2046 if 0 < imc(kilos) < 16 else 0      # entre les deux : douteux
+    return round(autre) if 18.5 <= imc(autre) <= 35 else None
+
+
+def longueur(v: float) -> float | None:
+    """En centimètres ; de 5 à 11, ce sont des pouces."""
+    return round(v * 2.54, 1) if 5 <= v < 11 else v if 11 <= v <= 35 else None
+
+
 def nettoyer(f: dict, de: dict) -> dict:
     """Une source, prête à proposer. L'original gardé sur disque n'est pas touché."""
     c, aylo = dict(de["champs"]), str(de.get("base") or "").split(" (trouvé")[0].strip().lower() in AYLO
@@ -60,8 +79,8 @@ def nettoyer(f: dict, de: dict) -> dict:
             if aylo and not c.get("penis_length") and 4 <= pouces <= 14:
                 c["penis_length"] = round(pouces * 2.54, 1)
             c["measurements"] = None
-    if aylo or not 45 <= _nombre(c.get("weight")) <= 200:
-        c["weight"] = None
+    c["weight"] = poids(_nombre(c.get("weight")), _nombre(f.get("height_cm") or c.get("height_cm")))
+    c["penis_length"] = longueur(_nombre(c.get("penis_length")))
     fin = str(c.get("career_end") or "")[:4]
     if fin.isdigit() and int(fin) >= time.localtime().tm_year - 2 and not (f.get("death_date") or c.get("death_date")):
         c["career_end"] = None                       # les sites donnent la dernière année créditée, pas une retraite

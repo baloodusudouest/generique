@@ -319,9 +319,12 @@ def test_nettoyage_des_valeurs_des_sites():
     def net(base="Site", fiche=f, **c):
         return nettoyage.nettoyer(fiche, {"base": base, "champs": c})["champs"]
     an = nettoyage.time.localtime().tm_year
-    x = net("Men.com", weight=34, measurements='8.5"', career_end=str(an - 1))
-    assert x["weight"] is None and x["measurements"] is None and x["penis_length"] == 21.6 and x["career_end"] is None
-    assert net("Men.com", weight=61)["weight"] is None and net("IAFD", weight=84)["weight"] == 84
+    x = net("Men.com", fiche={**f, "height_cm": 180}, weight=34, measurements='8.5"', career_end=str(an - 1))
+    assert x["weight"] == 75 and x["measurements"] is None and x["penis_length"] == 21.6 and x["career_end"] is None
+    # livres converties, valeurs justes gardées, zone douteuse et absurde écartées
+    assert [net(fiche={**f, "height_cm": 183}, weight=p)["weight"] for p in (190, 160, 145, 120, 86, 55, 500)] == [86, 73, None, 120, 86, None, None]
+    assert [net(weight=p)["weight"] for p in (190, 90, 34)] == [None, 90, None]                  # taille inconnue : on ne devine pas
+    assert [net(penis_length=p)["penis_length"] for p in (8.5, 20, 60, 2)] == [21.6, 20, None, None]
     assert net("IAFD", career_end=str(an - 3))["career_end"] and net("IAFD", fiche={**f, "death_date": "2025"}, career_end=str(an - 1))["career_end"]
     assert [net(piercings=v)["piercings"] for v in ("NoneEar", "None", "None, Ear", "EarNipple", "Lower lip")] == ["Ear", None, "Ear", "Ear, Nipple", "Lower lip"]
     assert net(tattoos="None, Calf left calf: two figures")["tattoos"] == "Calf left calf: two figures"

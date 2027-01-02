@@ -1,5 +1,9 @@
 # Changements
 
+## 0.5.4 — 02/01/2027
+- Poids impossible pour la taille : converti quand une seule lecture est possible (190 pour 183 cm, des livres : 86 kg ; 34 pour 180 cm : 75 kg), sinon écarté. Le poids du groupe Aylo est repris avec la même règle.
+- Longueur de 5 à 11 : des pouces, convertis en cm ; hors limites, écartée.
+
 ## 0.5.3 — 02/01/2027
 Valeurs des sites nettoyées au moment de proposer (pas de nouvelle recherche à faire), après lecture des 500 premiers performers d'un vrai Stash.
 - Poids des scrapers du groupe Aylo écarté (divisé deux fois : 34 kg pour 75) ; leurs « mensurations » d'un homme sont en fait une longueur en pouces, convertie en cm dans le bon champ.
