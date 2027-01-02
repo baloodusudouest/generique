@@ -97,3 +97,7 @@
   .gen-page .nav-tabs { flex-wrap: nowrap; overflow-x: auto; }
   .gen-page .nav-tabs .nav-link { white-space: nowrap; }
 }
+.gen-sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0.4rem 1rem; }
+.gen-sites label { display: flex; gap: 0.5rem; align-items: baseline; margin: 0; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+.gen-sites small { color: #a7b6c2; }
+.gen-ailleurs { display: block; padding-left: 0; }

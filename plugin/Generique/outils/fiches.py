@@ -22,7 +22,6 @@ GARDE = 90 * 86400                       # une fiche est revue chaque trimestre
 PAUSE = 0.4                              # secondes entre deux questions à une base
 PAR_APPEL = 10
 PAR_PAGE = 20
-GARDEES = ("Descriptions collées",)      # sources faites à la main : une nouvelle recherche ne les efface pas
 ECHECS = 5                               # erreurs de suite avant de laisser une base de côté
 
 
@@ -38,6 +37,7 @@ class Genre:
     candidats: Callable                  # (stash, fiche, adresse, toutes) → fiches possibles pour un lien manquant
     ailleurs: Callable | None = None     # (stash, d, fiche, sources, etat) → autres sources
     sans_ecart: tuple = ("details",)
+    plus_long: tuple = ("details",)      # entre plusieurs sources, le texte le plus long gagne (choix du 02/01/2027)
     parent: bool = False
     autres: dict = field(default_factory=dict)
 
@@ -159,7 +159,7 @@ def chercher(stash: Stash, d: Donnees, g: Genre, bases: list[dict], avance=lambd
         for n, f in enumerate(reste, 1):
             s = chercher_une(stash, d, g, f, bases, fiches, etat)
             if s:
-                s["de"] += [x for x in (connues.get(f["id"]) or {}).get("de") or [] if not x.get("adresse") and x["base"] in GARDEES]
+                s["de"] += [x for x in (connues.get(f["id"]) or {}).get("de") or [] if x.get("garde")]
                 neuves[f["id"]] = s
                 faites += 1
             if len(neuves) >= 50:
@@ -219,7 +219,7 @@ def proposer(g: Genre, f: dict, s: dict | None, refus: dict, ctx: Contexte) -> d
         nom, sur = de["base"], de.get("sur")
         for champ in g.simples:
             v, a = de["champs"].get(champ), f.get(champ)
-            if vide(v) or champ in ajouts:
+            if vide(v) or (champ in ajouts and not (sur and champ in g.plus_long and len(str(v)) > len(str(ajouts[champ]["valeur"])))):
                 continue
             if vide(a) and sur:
                 if cle_refus(g, f["id"], champ, v) not in refus:
@@ -259,11 +259,12 @@ def ecran(stash: Stash, d: Donnees, g: Genre, adresse: str, liste: str, page: in
     """Une page de propositions, le compte de chaque liste et les numéros à remplir en lot."""
     fiches, sources, refus = toutes(stash, g), d.lire(f"sources_{g.nom}", {}), d.lire("refus", {})
     ctx = Contexte(g, fiches)
-    listes: dict[str, list] = {"a_remplir": [], "a_lier": [], "differences": [], "images": [], "sans_source": []}
+    listes: dict[str, list] = {"a_remplir": [], "a_lier": [], "differences": [], "images": [], "sans_source": [], "toutes": []}
     reseaux: dict[str, dict] = {}
     for f in sorted(fiches, key=lambda f: (-(f.get("scene_count") or 0), f["name"].lower())):
         s = sources.get(f["id"])
         p = proposer(g, f, s, refus, ctx)
+        listes["toutes"].append((f, p))
         if p["ajouts"]:
             listes["a_remplir"].append((f, p))
         if p["ecarts"]:
@@ -361,7 +362,7 @@ def ecrire_fiche(stash: Stash, d: Donnees, g: Genre, f: dict, champs: dict, chem
 
 
 def appliquer(stash: Stash, d: Donnees, g: Genre, choix: list[dict], chemin: Callable) -> dict:
-    """choix : [{id, champs: "tout" ou liste, image: adresse facultative}]. « tout » = les champs vides seulement."""
+    """choix : [{id, champs: "tout" ou liste, image: adresse facultative}]. « tout » = les champs vides, moins ceux de « sauf » (décochés à l'écran)."""
     exiger_sauvegarde(d)
     sources, refus = d.lire(f"sources_{g.nom}", {}), d.lire("refus", {})
     ctx = Contexte(g, toutes(stash, g)) if g.parent else None
@@ -374,7 +375,7 @@ def appliquer(stash: Stash, d: Donnees, g: Genre, choix: list[dict], chemin: Cal
             continue
         p = proposer(g, f, sources.get(i), refus, ctx or Contexte(g, [f]))
         tout = c.get("champs") == "tout"
-        demandes = set(p["ajouts"]) if tout else set(c.get("champs") or [])
+        demandes = set(p["ajouts"]) - set(c.get("sauf") or []) if tout else set(c.get("champs") or [])
         champs = {}
         for champ in demandes:
             v = (p["ajouts"].get(champ) or next((e for e in p["ecarts"] if e["champ"] == champ), None) or {}).get("valeur")
@@ -385,6 +386,8 @@ def appliquer(stash: Stash, d: Donnees, g: Genre, choix: list[dict], chemin: Cal
         if image and image not in {x["url"] for x in p["images"]}:
             refuses.append({"id": i, "raison": "image inconnue : relance la recherche"})
             continue
+        if not champs and not image and tout and p["ajouts"]:
+            continue                                        # tout est décoché : rien à écrire, rien à signaler
         if not champs and not image:
             refuses.append({"id": i, "raison": "rien à remplir"})
             continue

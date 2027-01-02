@@ -27,7 +27,10 @@ MUT_TAG_FUSIONNER = "mutation F($i: TagsMergeInput!) { tagsMerge(input: $i) { id
 MUT_STUDIO_CREER = "mutation A($i: StudioCreateInput!) { studioCreate(input: $i) { id name } }"
 MUT_STUDIO_MODIFIER = ("mutation M($i: StudioUpdateInput!) { studioUpdate(input: $i) { id name details aliases urls parent_studio { id }"
                        " stash_ids { endpoint stash_id } } }")
-MUTATIONS = {MUT_SAUVEGARDE, MUT_TAG_CREER, MUT_TAG_MODIFIER, MUT_TAG_FUSIONNER, MUT_STUDIO_CREER, MUT_STUDIO_MODIFIER}
+MUT_PERFORMER_MODIFIER = ("mutation P($i: PerformerUpdateInput!) { performerUpdate(input: $i) { id name disambiguation gender birthdate death_date country"
+                          " ethnicity hair_color eye_color height_cm weight penis_length circumcised measurements fake_tits tattoos piercings career_start"
+                          " career_end details alias_list urls stash_ids { endpoint stash_id } } }")
+MUTATIONS = {MUT_SAUVEGARDE, MUT_TAG_CREER, MUT_TAG_MODIFIER, MUT_TAG_FUSIONNER, MUT_STUDIO_CREER, MUT_STUDIO_MODIFIER, MUT_PERFORMER_MODIFIER}
 
 
 class Injoignable(Exception):

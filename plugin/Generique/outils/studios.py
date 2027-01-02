@@ -54,7 +54,7 @@ def coller(stash: Stash, d: Donnees, texte: str) -> dict:
             continue
         s = sources.setdefault(f["id"], {"t": 0, "liens": [], "de": [], "candidats": []})
         s["de"] = [x for x in s["de"] if x["base"] != COLLEES] + [
-            {"base": COLLEES, "sur": True, "adresse": "", "id": "", "nom": f["name"], "images": [], "parent": None, "champs": {"details": description}}]
+            {"base": COLLEES, "sur": True, "garde": True, "adresse": "", "id": "", "nom": f["name"], "images": [], "parent": None, "champs": {"details": description}}]
         reprises += 1
     d.ecrire("sources_studio", sources)
     return {"reprises": reprises, "refusees": refusees}

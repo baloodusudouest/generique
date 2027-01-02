@@ -2,7 +2,13 @@
 
 À lire en premier. L'installation réelle est décrite dans le coffre « Maison » (privé) ; cadrage : projet Claude `claude/generique-dossier.md` et `claude/generique-conseil.md`.
 
-## État (01/01/2027) : 0.3.0, étape 1
+## État (02/01/2027) : 0.5.0 publiée, à essayer ; 0.4.0 essayée sur le vrai Stash (99 studios remplis)
+- `outils/fiches.py` : moteur commun (chercher, proposer, écrire, annuler) ; un `Genre` par type dans `studios.py` et `performers.py`. `scrapers.py` : sites et Wikipédia.
+- Historique en ajout seul (`historique_<genre>.jsonl`).
+- `scrapeMultiPerformers` de Stash 0.32.1 ne rend rien (condition inversée) : les performers sont demandés un par un.
+- **Jamais essayé sur un vrai Stash** : 0.5.0.
+
+## Étape 1 : tags (0.3.0)
 - `generique.py` : opérations de la page (`MODES`). `outils/` : `stash` (lecture, relais), `empreintes`, `mesures`, `traduction`, `lexique`, `lexique_base`, `tags` et `fusions` (seules écritures), `donnees`.
 - Les clés des bases ne sont jamais lues : Stash interroge lui-même StashDB et ThePornDB (`scrapeMultiScenes`).
 - Traductions : déposées chez stash-plex 0.15.0 (`/traduire`), relevées par la page toutes les dix secondes.

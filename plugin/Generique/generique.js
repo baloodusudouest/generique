@@ -1,4 +1,4 @@
-// Générique 0.4.0 — page /plugin/generique de Stash : mesures, lexique, tags en français, studios.
+// Générique 0.5.0 — page /plugin/generique de Stash : mesures, lexique, tags en français, studios, performers.
 // Sans JSX ni construction : React de Stash par PluginApi. Les écritures passent par generique.py, qui
 // les refuse tant que le réglage du plugin ne les autorise pas.
 (function () {
@@ -395,25 +395,27 @@
   // --- onglets Studios et Performers --------------------------------------------------------------------------
 
   const GENRES = {
-    studio: { un: "studio", des: "studios", chemin: "studios", tache: "Générique : chercher les studios", image: "logo" },
+    studio: { un: "studio", des: "studios", chemin: "studios", tache: "Générique : chercher les studios" },
+    performer: { un: "performer", des: "performers", chemin: "performers", tache: "Générique : chercher les performers" },
   };
-  const LISTES = [["a_remplir", "À remplir"], ["a_lier", "Lien à choisir"], ["differences", "Différences"], ["images", "Images"], ["sans_source", "Introuvables"]];
+  const LISTES = [["a_remplir", "À remplir"], ["a_lier", "Lien à choisir"], ["differences", "Différences"], ["images", "Images"], ["sans_source", "Introuvables"], ["toutes", "Toutes"]];
   const AIDES = {
     a_remplir: "Champs vides dans Stash, remplis par une fiche reliée. Décoche ce que tu ne veux pas.",
     a_lier: "Fiches sans lien StashDB. Un nom identique ne suffit pas : compare avant de choisir.",
     differences: "La valeur de Stash reste tant que tu ne cliques pas. « Garder » ne la proposera plus.",
     images: "L'image en place reste tant que tu ne cliques pas sur une autre. Elle est gardée, et revient avec « Annuler ».",
+    toutes: "Toutes les fiches, les plus présentes d'abord.",
     sans_source: "StashDB ne connaît pas ces noms.",
   };
   const Image = ({ src, alt }) => (src ? h("img", { src, alt, loading: "lazy", referrerPolicy: "no-referrer" }) : h("div", { className: "gen-sans-image" }, "sans image"));
   const texteDe = (v) => (Array.isArray(v) ? v.join(", ") : v === null || v === undefined || v === "" ? "vide" : String(v));
 
-  function CarteRemplir({ f, pret, appliquer }) {
-    const [non, setNon] = useState({});
+  function CarteRemplir({ f, pret, appliquer, decoches, decocher }) {
+    const non = decoches[f.id] || {};
     const choisis = f.ajouts.filter((a) => !non[a.champ]);
     return h(React.Fragment, null,
       h("ul", { className: "gen-champs" }, f.ajouts.map((a) => h("li", { key: a.champ }, h("label", null,
-        h("input", { type: "checkbox", checked: !non[a.champ], onChange: () => setNon((n) => Object.assign({}, n, { [a.champ]: !n[a.champ] })) }),
+        h("input", { type: "checkbox", checked: !non[a.champ], onChange: () => decocher(f.id, a.champ) }),
         h("span", null, h("b", null, a.libelle), " ", a.champ === "image" ? h("img", { className: "gen-mini", src: a.valeur, alt: "proposée", loading: "lazy", referrerPolicy: "no-referrer" }) : texteDe(a.valeur), h("small", null, ` ${a.de}`)))))),
       h("button", { className: "btn btn-sm btn-primary", disabled: !pret || !choisis.length, onClick: () => appliquer([{ id: f.id, champs: choisis.map((a) => a.champ) }]) }, "Remplir"));
   }
@@ -447,12 +449,32 @@
       h("button", { className: "btn btn-primary", disabled: !pret || !choisis.length, onClick: () => creer(choisis.map((r) => r.id)) }, `Créer ${pluriel(choisis.length, "réseau").replace("réseaus", "réseaux")}`));
   }
 
+  function Sites({ genre }) {
+    const [liste, setListe] = useState(null);
+    const [erreur, setErreur] = useState("");
+    const ouvrir = async (e) => {
+      if (!e.currentTarget.open || liste) return;
+      try { setListe((await operation("scrapers_lire", { genre })).scrapers); } catch (x) { setErreur(x.message); }
+    };
+    const changer = async (s) => {
+      setListe((l) => l.map((x) => (x.id === s.id ? Object.assign({}, x, { coche: !s.coche }) : x)));
+      try { await operation("scrapers_choisir", { id: s.id, coche: !s.coche }); } catch (x) { setErreur(x.message); }
+    };
+    return h("details", { className: "gen-bloc gen-large", onToggle: ouvrir }, h("summary", null, "Sites interrogés"),
+      h("p", { className: "gen-note" }, "Les scrapers installés dans Stash (Réglages › Fournisseurs de métadonnées). Wikipédia s'ajoute toujours. Un site qui échoue trois fois de suite est laissé jusqu'à la prochaine recherche."),
+      erreur ? h("p", { className: "gen-note", role: "status" }, erreur) : null,
+      liste ? liste.length ? h("div", { className: "gen-sites" }, liste.map((s) => h("label", { key: s.id, title: s.urls.join(", ") },
+        h("input", { type: "checkbox", checked: s.coche, onChange: () => changer(s) }), h("span", null, s.nom, h("small", null, s.par_url && s.par_nom ? " adresse, nom" : s.par_url ? " adresse" : " nom")))))
+        : h("p", { className: "gen-note" }, "Aucun scraper installé pour ces fiches.") : erreur ? null : h("p", { className: "gen-note" }, "Lecture…"));
+  }
+
   function Fiches({ genre, travail, lancer }) {
     const G = GENRES[genre];
     const [d, setD] = useState(null);
     const [liste, setListe] = useState("a_remplir");
     const [page, setPage] = useState(0);
     const [cherche, setCherche] = useState("");
+    const [decoches, setDecoches] = useState({});              // gardées d'une page à l'autre, et respectées par « Remplir tout »
     const tour = useRef(0);
     const lire = useCallback(async () => {
       const n = ++tour.current;
@@ -468,8 +490,10 @@
     const annuler = (ns) => derouler("fiches_annuler", "numeros", ns, (n) => `${pluriel(n, G.un)} ${n > 1 ? "remis" : "remis"} comme avant`, { genre });
     const refuser = (id, champ, valeurs) => demander("fiches_refuser", { genre, id, champ, valeurs: JSON.stringify(valeurs) }, "Enregistrement…");
     const lier = (id, lien) => demander("fiches_lier", { genre, id, lien }, "Lien en cours…");
-    const tout = (ids) => ids.map((id) => ({ id, champs: "tout" }));
-    const outils = { pret, occupe, appliquer, refuser, lier };
+    const sauf = (id) => Object.keys(decoches[id] || {}).filter((c) => decoches[id][c]);
+    const decocher = (id, champ) => setDecoches((x) => Object.assign({}, x, { [id]: Object.assign({}, x[id], { [champ]: !(x[id] || {})[champ] }) }));
+    const tout = (ids) => ids.map((id) => ({ id, champs: "tout", sauf: sauf(id) }));
+    const outils = { pret, occupe, appliquer, refuser, lier, decoches, decocher };
     const aller = (l) => { setListe(l); setPage(0); };
     return h("div", null,
       h(Alertes, { d, note }),
@@ -480,8 +504,9 @@
       h(Ecritures, { d, occupe, avance, sauver, arreter },
         h("button", { className: "btn btn-secondary", disabled: !pret || !d.lot.length, onClick: () => appliquer(tout(d.lot.slice(-5))) }, `Essayer ${pluriel(Math.min(5, d.lot.length), G.un)}`),
         h("button", { className: "btn btn-secondary", disabled: !pret || !d.lot.length,
-          onClick: () => { if (window.confirm(`Remplir les champs vides de ${d.lot.length} ${G.des} ? Chaque changement peut être annulé.`)) appliquer(tout(d.lot)); } }, `Remplir tout (${nombre(d.lot.length)})`)),
+          onClick: () => { if (window.confirm(`Remplir les champs vides de ${d.lot.length} ${G.des} ? Les cases décochées sont laissées. Chaque changement peut être annulé.`)) appliquer(tout(d.lot)); } }, `Remplir tout (${nombre(d.lot.length)})`)),
       genre === "studio" ? h(Descriptions, { occupe, aide: "Une ligne par studio : nom du studio | description. Elles passent dans « À remplir » et ne remplacent jamais une description déjà remplie.", coller: (texte) => demander("studios_coller", { texte }, "Lecture…") }) : null,
+      genre === "performer" ? h(Sites, { genre }) : null,
       d.reseaux.length ? h(Reseaux, { lignes: d.reseaux, pret, creer: (ids) => derouler("studios_reseaux", "ids", ids, (n) => `${nombre(n)} réseau${n > 1 ? "x créés" : " créé"}`) }) : null,
       h("div", { className: "gen-filtres", role: "group", "aria-label": `Filtrer les ${G.des}` }, LISTES.map(([k, nom]) =>
         h("button", { key: k, className: `btn btn-sm ${liste === k ? "btn-primary" : "btn-secondary"}`, "aria-pressed": liste === k, onClick: () => aller(k) }, `${nom} (${nombre(d.comptes[k])})`)),
@@ -491,7 +516,8 @@
         h(Image, { src: f.image && adresse(f.image), alt: f.nom }),
         h("div", { className: "gen-carte" }, h("p", { className: "gen-titre" }, h(Link, { to: `/${G.chemin}/${f.id}` }, f.nom), h("small", null, ` ${f.precision ? `${f.precision}, ` : ""}${pluriel(f.scenes, "scène")}`)),
           liste === "a_remplir" ? h(CarteRemplir, Object.assign({ f }, outils)) : liste === "differences" ? h(CarteEcarts, Object.assign({ f }, outils))
-            : liste === "images" ? h(CarteImages, Object.assign({ f }, outils)) : liste === "a_lier" ? h(CarteLiens, Object.assign({ f }, outils)) : null))))
+            : liste === "images" ? h(CarteImages, Object.assign({ f }, outils)) : liste === "a_lier" ? h(CarteLiens, Object.assign({ f }, outils)) : null,
+          genre === "performer" ? h("button", { className: "btn btn-sm btn-link gen-ailleurs", disabled: occupe, onClick: () => demander("performers_par_nom", { id: f.id }, "Recherche sur les autres sites…") }, "Chercher ailleurs par le nom") : null))))
         : h("p", { className: "gen-vide" }, d.cherchees ? "Rien dans cette liste." : "Lance d'abord la recherche."),
       pages > 1 ? h("div", { className: "gen-actions" },
         h("button", { className: "btn btn-secondary", disabled: page === 0, onClick: () => setPage(page - 1) }, "Précédents"), h("span", null, `page ${Math.min(page, pages - 1) + 1} sur ${pages}`),
@@ -598,7 +624,7 @@
       message ? h("div", { className: `alert ${message.erreur ? "alert-danger" : "alert-success"}`, role: "status" }, message.texte) : null,
       attente ? h("p", { className: "gen-note", role: "status" }, `${pluriel(attente, "demande")} en attente du PC. Tu peux fermer la page : elles continuent.`) : null,
       d ? h(React.Fragment, null,
-        h("ul", { className: "nav nav-tabs", role: "tablist" }, [["mesures", "Mesures"], ["lexique", "Lexique des tags"], ["tags", "Tags"], ["studio", "Studios"]].map(([k, nom]) =>
+        h("ul", { className: "nav nav-tabs", role: "tablist" }, [["mesures", "Mesures"], ["lexique", "Lexique des tags"], ["tags", "Tags"], ["studio", "Studios"], ["performer", "Performers"]].map(([k, nom]) =>
           h("li", { key: k, className: "nav-item", role: "presentation" }, h("button", { type: "button", role: "tab", "aria-selected": onglet === k, className: `nav-link ${onglet === k ? "active" : ""}`, onClick: () => setOnglet(k) }, nom)))),
         h("div", { className: "gen-corps", role: "tabpanel" },
           onglet === "mesures" ? h(Mesures, { resume: d.resume, exemples: d.exemples || [] })

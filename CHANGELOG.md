@@ -1,5 +1,13 @@
 # Changements
 
+## 0.5.0 — 02/01/2027
+Onglet Performers, sur le moteur de la 0.4.0.
+- Tous les champs de la fiche Stash : StashDB, puis ThePornDB, puis les sites. Poids, longueur, circoncision et biographie ne viennent que des sites ; entre plusieurs biographies, la plus longue.
+- Sites : les scrapers installés dans Stash, à partir des adresses de la fiche ou de StashDB, et Wikipédia (API publique). Chacun peut être décoché ; une question par seconde, arrêt d'un site après trois erreurs.
+- « Chercher ailleurs par le nom » : à la demande, jamais en lot, tout passe dans « Différences ».
+- « Remplir tout » et « Essayer 5 » respectent les cases décochées, sur toutes les pages (vu le 02/01/2027 sur le vrai Stash : elles étaient ignorées).
+- Lien manquant : candidats classés d'après les scènes où StashDB les crédite, montrées à côté ; un lien déjà porté par une autre fiche est signalé comme doublon probable.
+
 ## 0.4.0 — 02/01/2027
 Onglet Studios (moteur commun, prêt pour les performers).
 - Recherche dans une tâche de Stash, qui ne fait que lire : logo, réseau, liens, autres noms (StashDB, ThePornDB). Une fiche est revue chaque trimestre.

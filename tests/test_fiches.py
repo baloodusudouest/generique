@@ -10,8 +10,8 @@ RACINE = pathlib.Path(__file__).parent.parent / "plugin" / "Generique"
 sys.path[:0] = [str(RACINE), str(pathlib.Path(__file__).parent)]
 
 import generique  # noqa: E402
-from faux import STASHDB, TPDB, Faux, studio  # noqa: E402
-from outils import fiches as fi  # noqa: E402
+from faux import STASHDB, TPDB, Faux, performer, studio  # noqa: E402
+from outils import fiches as fi, scrapers as sc  # noqa: E402
 
 RESEAU = {"name": "Grand Réseau", "remote_site_id": "r1", "urls": ["https://reseau.example"], "image": "https://img.example/r1.png", "aliases": ""}
 
@@ -49,7 +49,7 @@ def test_chercher_ne_fait_que_lire(banc):
     assert "5 fiches cherchées" in faire("fiches_chercher")["message"]
     assert not faux.ecritures and not any(q.startswith("mutation") for q in faux.recus)
     d = faire("fiches_lire")
-    assert d["comptes"] == {"a_remplir": 3, "a_lier": 1, "differences": 1, "images": 1, "sans_source": 1}
+    assert d["comptes"] == {"a_remplir": 3, "a_lier": 1, "differences": 1, "images": 1, "sans_source": 1, "toutes": 5}
     assert d["a_chercher"] == 0 and "0 fiches" in faire("fiches_chercher")["message"]          # rien à redemander avant trois mois
 
 
@@ -78,6 +78,20 @@ def test_remplir_puis_revenir(banc):
     assert faire("fiches_annuler", numeros=n)["faits"] == 1
     assert {k: v for k, v in faux.studios[0].items() if k != "recue"} == avant
     assert faire("fiches_annuler", numeros=n)["refuses"][0]["raison"] == "rien à annuler"
+
+
+def test_remplir_tout_laisse_les_cases_decochees(banc):
+    faux, faire, _ = banc
+    faire("fiches_chercher")
+    faire("tags_sauvegarder")
+    liens = list(faux.studios[0]["urls"])
+    tous = ["aliases", "urls", "image"]
+    avant = json.loads(json.dumps(faux.studios[0]))
+    assert faire("fiches_appliquer", choix=[{"id": "1", "champs": "tout", "sauf": tous}]) == {"faits": 0, "refuses": []}
+    assert faux.studios[0] == avant
+    assert faire("fiches_appliquer", choix=[{"id": "1", "champs": "tout", "sauf": ["urls"]}])["faits"] == 1
+    assert faux.studios[0]["urls"] == liens and faux.studios[0]["aliases"] == ["Alias A"]
+    assert [a["champ"] for a in voir(faire, "a_remplir")["Studio Un"]["ajouts"]] == ["urls"]
 
 
 def test_une_difference_seulement_sur_clic(banc):
@@ -182,3 +196,107 @@ def test_base_qui_ne_connait_pas_les_identifiants(banc):
     faux.fiches[("Studio", TPDB, "Studio Six")] = [rep("Homonyme", "autre"), rep("Studio Six", "t6", details="Texte")]
     faire("fiches_chercher")
     assert "description" in {a["libelle"] for a in voir(faire)["Studio Six"]["ajouts"]}
+
+
+# --- performers ---------------------------------------------------------------------------------------------
+
+BIO = "Acteur inventé pour les essais, né dans une ville qui n'existe pas. "
+
+
+def pers(nom, rid, **autres):
+    return {"name": nom, "remote_site_id": rid, "images": [f"https://img.example/{rid}.jpg"], "urls": [], "aliases": "", **autres}
+
+
+@pytest.fixture
+def acteurs(banc, monkeypatch):
+    faux, faire, dossier = banc
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sc, "_lire_json", lambda url: {"query": {"pages": {"1": {"extract": BIO * 2, "categories": [{"title": "Category:Gay pornographic film actors"}]}}}})
+    faux.performers = [performer(1, "Marco Inventé", 30, "p1", hair_color="Black"), performer(2, "Luca Faux", 8), performer(3, "Sans Rien", 1)]
+    faux.fiches.update({("Performer", STASHDB, "p1"): [pers("Marco Inventé", "p1", birthdate="1990-01-02", height="180", hair_color="Brunette", gender="Male", country="FR",
+                                                            tattoos="Left arm", fake_tits="Na", aliases="Marc I., Marco Inventé", urls=["https://site-a.example/marco", "https://en.wikipedia.org/wiki/Marco"])],
+                        ("Performer", STASHDB, "Luca Faux"): [pers("Luca Faux", "h1", birthdate="1970-01-01")],
+                        ("Performer", STASHDB, "p2"): [pers("Lucas F.", "p2", aliases="Luca Faux")]})
+    faux.scrapers = [{"id": "SiteA", "name": "Site A", "performer": {"urls": ["site-a.example"], "supported_scrapes": ["URL"]}},
+                     {"id": "SiteB", "name": "Site B", "performer": {"urls": ["site-b.example"], "supported_scrapes": ["URL", "NAME"]}},
+                     {"id": "builtin_autotag", "name": "Auto Tag", "performer": {"urls": [], "supported_scrapes": ["FRAGMENT"]}}]
+    faux.pages = {"https://site-a.example/marco": pers("Autre graphie", None, details="<p>" + BIO + "</p>", weight="80 kg", penis_length="18,5", circumcised="Uncut", height="175"),
+                  "https://site-b.example/luca": pers("Luca Faux", None, weight="70", details=BIO * 3)}
+    faux.par_nom = {("SiteB", "Luca Faux"): [{"name": "Luca Faux", "urls": ["https://site-b.example/luca"]}]}
+    faux.scenes_de = {"2": [{"id": str(i), "title": f"Scène {i}", "date": "2020-01-01", "studio": {"name": "S"}, "paths": {"screenshot": "http://localhost:9999/scene/1/screenshot?t=1"}, "files": [],
+                             "stash_ids": [{"endpoint": STASHDB, "stash_id": f"x{i}"}],
+                             "performers": [{"id": "2", "name": "Luca Faux", "stash_ids": []}, {"id": "1", "name": "M", "stash_ids": [{"endpoint": STASHDB, "stash_id": "p1"}]}]} for i in (50, 51)]}
+    faux.bases[STASHDB] = {str(i): [{"title": f"Officielle {i}", "remote_site_id": f"x{i}", "performers": [{"name": "Marco", "remote_site_id": "p1"}, {"name": "Lucas F.", "remote_site_id": "p2"}]}] for i in (50, 51)}
+
+    def agir(mode, erreur=False, **args):
+        return faire(mode, erreur, **{"genre": "performer", **args})
+    return faux, agir
+
+
+def champs(f):
+    return {a["champ"]: (a["valeur"], a["de"]) for a in f["ajouts"]}
+
+
+def test_performer_tous_les_champs(acteurs):
+    faux, faire = acteurs
+    faire("fiches_chercher")
+    assert not faux.ecritures
+    c = champs(voir(faire)["Marco Inventé"])
+    assert c["height_cm"] == (180, "StashDB") and c["weight"] == (80, "Site A") and c["penis_length"] == (18.5, "Site A") and c["circumcised"] == ("UNCUT", "Site A")
+    assert c["gender"] == ("MALE", "StashDB") and "fake_tits" not in c and "hair_color" not in c
+    assert c["details"] == ((BIO * 2).strip(), "Wikipédia")                                   # la plus longue
+    assert c["alias_list"] == ("Marc I.", "StashDB")                                          # jamais le nom vu sur un site
+    assert voir(faire, "differences")["Marco Inventé"]["ecarts"][0]["actuel"] == "Black"
+
+
+def test_performer_ecrit_puis_rendu(acteurs):
+    faux, faire = acteurs
+    faire("fiches_chercher")
+    faire("tags_sauvegarder")
+    avant = json.loads(json.dumps(faux.performers[0]))
+    assert faire("fiches_appliquer", choix=[{"id": "1", "champs": "tout"}])["faits"] == 1
+    assert faux.performers[0]["penis_length"] == 18.5 and faux.performers[0]["hair_color"] == "Black"
+    assert faire("fiches_annuler", numeros=faire("fiches_lire")["actifs"])["faits"] == 1
+    assert {k: v for k, v in faux.performers[0].items() if k != "recue"} == avant
+
+
+def test_candidat_par_les_scenes_communes(acteurs):
+    """L'homonyme exact passe derrière celui que StashDB crédite dans les mêmes scènes, sous un autre nom."""
+    faux, faire = acteurs
+    faire("fiches_chercher")
+    un, deux = voir(faire, "a_lier")["Luca Faux"]["candidats"]
+    assert un["id"] == "p2" and un["indices"][0] == "crédité dans 2 de tes 2 scènes reconnues" and un["scenes"][0]["base"] == "StashDB : Officielle 50"
+    assert un["scenes"][0]["image"].startswith("/scene/") and deux["id"] == "h1"
+    assert "Sans Rien" in voir(faire, "sans_source")
+    faire("fiches_refuser", id="2", champ="stash_ids", valeurs=["p2", "h1"])
+    assert not voir(faire, "a_lier")
+
+
+def test_trouve_par_le_nom_jamais_en_lot(acteurs):
+    faux, faire = acteurs
+    faire("fiches_chercher")
+    faire("performers_par_nom", id="2")
+    assert "Luca Faux" not in voir(faire)
+    e = {x["champ"]: x for x in voir(faire, "differences")["Luca Faux"]["ecarts"]}
+    assert e["weight"]["de"] == "Site B (trouvé par le nom)" and e["details"]["de"] == "Wikipédia (trouvé par le nom)"
+    faire("tags_sauvegarder")
+    faire("fiches_appliquer", choix=[{"id": "2", "champs": ["weight"]}])
+    assert faux.performers[1]["weight"] == 70
+
+
+def test_site_decoche_ou_en_panne(acteurs):
+    faux, faire = acteurs
+    assert [s["nom"] for s in faire("scrapers_lire")["scrapers"]] == ["Site A", "Site B"]
+    faire("scrapers_choisir", id="SiteA", coche=False)
+    faire("fiches_chercher")
+    assert "weight" not in champs(voir(faire)["Marco Inventé"])
+    faire("scrapers_choisir", id="SiteA", coche=True)
+    faux.pages = {}
+    assert "Site A : 1 erreurs" in faire("fiches_chercher", id="1")["message"]
+
+
+def test_wikipedia_par_nom_seulement_un_acteur_porno(monkeypatch):
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sc, "_lire_json", lambda url: {"query": {"pages": {"1": {"extract": BIO, "categories": [{"title": "Category:Footballers"}]}}}})
+    assert sc.wikipedia(nom="Marco Inventé") == "" and sc.wikipedia(url="https://en.wikipedia.org/wiki/Marco") == BIO
+    assert sc.wikipedia(url="https://ailleurs.example/wiki/Marco") == ""

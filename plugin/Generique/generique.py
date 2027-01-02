@@ -1,4 +1,4 @@
-"""Générique 0.4.0 : mesures, lexique, tags en français, fusions, studios. Écrit dans Stash seulement si le réglage l'autorise.
+"""Générique 0.5.0 : mesures, lexique, tags en français, fusions, studios, performers. Écrit dans Stash seulement si le réglage l'autorise.
 
 Bibliothèque standard seule : le script tourne dans le conteneur de Stash, qui le lance avec un JSON sur l'entrée
 standard : {"server_connection": {...}, "args": {"mode": …}}."""
@@ -13,12 +13,12 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from outils import empreintes, fiches as fi, fusions as fu, lexique as lx, mesures, studios as st, tags as tg, traduction as tr  # noqa: E402
+from outils import empreintes, fiches as fi, fusions as fu, lexique as lx, mesures, performers as pf, scrapers as sc, studios as st, tags as tg, traduction as tr  # noqa: E402
 from outils.donnees import Donnees, maintenant, normaliser  # noqa: E402
 from outils.lexique_base import CATEGORIES  # noqa: E402
 from outils.stash import Injoignable, Refus, Relais, Stash, journal, progression  # noqa: E402
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 
 def relais_de(stash: Stash) -> tuple[Relais, dict]:
@@ -300,7 +300,7 @@ def descriptions_coller(stash: Stash, d: Donnees, args: dict) -> dict:
     return {"message": f"{b['reprises']} descriptions reprises{refus}"}
 
 
-GENRES = {"studio": st.STUDIO}
+GENRES = {"studio": st.STUDIO, "performer": pf.PERFORMER}
 
 
 def _genre(args: dict) -> fi.Genre:
@@ -352,6 +352,31 @@ def fiches_refuser(stash: Stash, d: Donnees, args: dict) -> dict:
     with d.verrou():
         fi.refuser(d, _genre(args), str(args.get("id")), str(args.get("champ")), _liste(args, "valeurs"))
     return {"message": "refus retenu"}
+
+
+def performers_par_nom(stash: Stash, d: Donnees, args: dict) -> dict:
+    """Bouton « Chercher ailleurs » d'une fiche : scrapers et Wikipédia, par le nom. Rien n'est sûr, tout va dans « Différences »."""
+    g, i = pf.PERFORMER, str(args.get("id"))
+    f = fi.une(stash, g, i)
+    if not f:
+        raise Refus("Cette fiche n'existe plus : recharge la page.")
+    trouves = pf.par_nom(stash, d, f)
+    with d.verrou():
+        sources = d.lire("sources_performer", {})
+        s = sources.setdefault(i, {"t": 0, "liens": [], "de": [], "candidats": []})
+        s["de"] = [x for x in s["de"] if not x.get("garde")] + trouves
+        d.ecrire("sources_performer", sources)
+    return {"message": f"« {f['name']} » : {', '.join(x['base'] for x in trouves)}. À regarder dans « Différences »." if trouves else f"« {f['name']} » : rien trouvé ailleurs."}
+
+
+def scrapers_lire(stash: Stash, d: Donnees, args: dict) -> dict:
+    return {"scrapers": sc.lister(stash, d, "scene" if args.get("genre") == "scene" else "performer")}
+
+
+def scrapers_choisir(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        d.ecrire("scrapers", {**d.lire("scrapers", {}), str(args.get("id")): args.get("coche") in (True, "true")})
+    return {}
 
 
 def studios_coller(stash: Stash, d: Donnees, args: dict) -> dict:
@@ -408,6 +433,7 @@ def lire(stash: Stash, d: Donnees, args: dict) -> dict:
 
 MODES = {"fiches_chercher": fiches_chercher, "fiches_lire": fiches_lire, "fiches_appliquer": fiches_appliquer, "fiches_annuler": fiches_annuler,
          "fiches_lier": fiches_lier, "fiches_refuser": fiches_refuser, "studios_coller": studios_coller, "studios_reseaux": studios_reseaux,
+         "performers_par_nom": performers_par_nom, "scrapers_lire": scrapers_lire, "scrapers_choisir": scrapers_choisir,
          "calculer": calculer, "lire": lire, "essai_lancer": essai_lancer, "relever": relever, "voter": voter, "reveler": reveler, "tags_lire": tags_lire, "tags_sauvegarder": tags_sauvegarder,
          "tags_appliquer": tags_appliquer, "tags_annuler": tags_annuler, "tags_liens": tags_liens, "tags_fusionner": tags_fusionner,
          "descriptions_coller": descriptions_coller,

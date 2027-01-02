@@ -194,7 +194,7 @@ def test_lexique_de_depart_coherent():
 def test_ecritures_connues_et_pas_une_de_plus():
     import re
     textes = [m for f in RACINE.rglob("*.py") for m in re.findall(r"mutation \w+\(.*", f.read_text(encoding="utf-8"))]
-    assert len(textes) == 6 and len(generique.Stash.ecrire.__globals__["MUTATIONS"]) == 6
+    assert len(textes) == 7 and len(generique.Stash.ecrire.__globals__["MUTATIONS"]) == 7
     with pytest.raises(ValueError):
         generique.Stash({}).requete("mutation { x }")
     with pytest.raises(ValueError):

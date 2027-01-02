@@ -40,6 +40,13 @@ def studio(i, nom, scenes=3, lien="", parent=None, base=STASHDB, **autres):
             "stash_ids": [{"endpoint": base, "stash_id": lien}] if lien else [], **autres}
 
 
+def performer(i, nom, scenes=3, lien="", **autres):
+    vides = dict.fromkeys(("disambiguation", "gender", "birthdate", "death_date", "country", "ethnicity", "hair_color", "eye_color", "height_cm", "weight",
+                           "penis_length", "circumcised", "measurements", "fake_tits", "tattoos", "piercings", "career_start", "career_end", "details"))
+    return {"id": str(i), "name": nom, **vides, "alias_list": [], "urls": [], "image_path": f"http://localhost:9999/performer/{i}/image?default=true",
+            "scene_count": scenes, "stash_ids": [{"endpoint": STASHDB, "stash_id": lien}] if lien else [], **autres}
+
+
 class Faux:
     def __init__(self, scenes=(), tags=(), studios=(), performers=(), groupes=()):
         self.scenes, self.tags = list(scenes), list(tags)
@@ -54,6 +61,10 @@ class Faux:
         self.ecritures: list = []
         self.stashdb: dict = {}                                # nom cherché → tags de StashDB
         self.fiches: dict = {}                                 # ("Studio" ou "Performer", base, question) → réponses
+        self.scrapers: list = []
+        self.pages: dict = {}                                  # adresse → réponse du scraper (None : en erreur)
+        self.par_nom: dict = {}                                # (scraper, nom) → réponses
+        self.scenes_de: dict = {}                              # performer → ses scènes
         self.taches: dict = {}                                 # nom de tâche → arguments
         self.panne_ecriture = ""
         self.operation = None                                  # pour la page : fonction(args) → sortie du script
@@ -158,6 +169,15 @@ class Faux:
                 if v["e"] in self.bases_en_panne:
                     return {"errors": [{"message": "base en panne"}]}
                 return {"data": {f"scrapeSingle{genre}": self.fiches.get((genre, v["e"], v["q"]), [])}}
+        if "listScrapers" in q:
+            return {"data": {"listScrapers": self.scrapers}}
+        if "scrapePerformerURL" in q or "scrapeSceneURL" in q:
+            r = self.pages.get(v["u"])
+            return {"data": {"x": r}} if r else {"errors": [{"message": "site en erreur"}]}
+        if "scraper_id" in q:
+            return {"data": {"x": self.par_nom.get((v["s"], v["q"]), [])}}
+        if q.startswith("query V("):
+            return {"data": {"findScenes": {"scenes": self.scenes_de.get(v["f"]["performers"]["value"][0], [])}}}
         if "findTag(" in q:
             t = next((t for t in self.tags if t["id"] == v["id"]), None)
             return {"data": {"findTag": t and {**t, "children": [{"id": x["id"]} for x in self.tags if {"id": t["id"]} in x["parents"]]}}}
