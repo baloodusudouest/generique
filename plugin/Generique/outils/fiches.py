@@ -39,6 +39,8 @@ class Genre:
     sans_ecart: tuple = ("details",)
     plus_long: tuple = ("details",)      # entre plusieurs sources, le texte le plus long gagne (choix du 02/01/2027)
     parent: bool = False
+    nettoyer: Callable = lambda f, de: de                    # source gardée → source à proposer
+    a_trancher: Callable = lambda champ, a, v, de: True      # cette différence mérite-t-elle une question ?
     autres: dict = field(default_factory=dict)
 
     @property
@@ -217,6 +219,7 @@ def proposer(g: Genre, f: dict, s: dict | None, refus: dict, ctx: Contexte) -> d
             ecarts.append({"champ": champ, "actuel": actuel, "valeur": valeur, "montre": montre or valeur, "de": de})
 
     for de in (s or {}).get("de") or []:
+        de = g.nettoyer(f, de)
         nom, sur = de["base"], de.get("sur")
         for champ in g.simples:
             v, a = de["champs"].get(champ), f.get(champ)
@@ -225,7 +228,7 @@ def proposer(g: Genre, f: dict, s: dict | None, refus: dict, ctx: Contexte) -> d
             if vide(a) and sur:
                 if cle_refus(g, f["id"], champ, v) not in refus:
                     ajouts[champ] = {"valeur": v, "de": nom}
-            elif vide(a) or (champ not in g.sans_ecart and not pareil(a, v)):
+            elif vide(a) or (champ not in g.sans_ecart and not pareil(a, v) and g.a_trancher(champ, a, v, de)):
                 ecart(champ, a, v, nom)
         if sur:
             for champ in g.listes:

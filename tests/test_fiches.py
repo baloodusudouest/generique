@@ -12,7 +12,7 @@ sys.path[:0] = [str(RACINE), str(pathlib.Path(__file__).parent)]
 
 import generique  # noqa: E402
 from faux import STASHDB, TPDB, Faux, performer, studio  # noqa: E402
-from outils import fiches as fi, performers as pf, scrapers as sc  # noqa: E402
+from outils import fiches as fi, nettoyage, performers as pf, scrapers as sc  # noqa: E402
 from outils.donnees import Donnees  # noqa: E402
 
 RESEAU = {"name": "Grand Réseau", "remote_site_id": "r1", "urls": ["https://reseau.example"], "image": "https://img.example/r1.png", "aliases": ""}
@@ -312,6 +312,33 @@ def test_sites_lus_ensemble_et_enregistrement_chaque_minute(acteurs, monkeypatch
     assert ecrits.count("sources_performer") >= 3              # trois fiches, une par « minute »
     m = champs(voir(faire)["Marco Inventé"])
     assert m["weight"] and m["details"][0].startswith(BIO.strip()[:20])
+
+
+def test_nettoyage_des_valeurs_des_sites():
+    f = {"gender": "MALE"}
+    def net(base="Site", fiche=f, **c):
+        return nettoyage.nettoyer(fiche, {"base": base, "champs": c})["champs"]
+    an = nettoyage.time.localtime().tm_year
+    x = net("Men.com", weight=34, measurements='8.5"', career_end=str(an - 1))
+    assert x["weight"] is None and x["measurements"] is None and x["penis_length"] == 21.6 and x["career_end"] is None
+    assert net("Men.com", weight=61)["weight"] is None and net("IAFD", weight=84)["weight"] == 84
+    assert net("IAFD", career_end=str(an - 3))["career_end"] and net("IAFD", fiche={**f, "death_date": "2025"}, career_end=str(an - 1))["career_end"]
+    assert [net(piercings=v)["piercings"] for v in ("NoneEar", "None", "None, Ear", "EarNipple", "Lower lip")] == ["Ear", None, "Ear", "Ear, Nipple", "Lower lip"]
+    assert net(tattoos="None, Calf left calf: two figures")["tattoos"] == "Calf left calf: two figures"
+    assert [net(country=v)["country"] for v in ("Portuguese", "Montreal, QC", "FR", "UK")] == ["PT", None, "FR", "GB"]
+    assert net(eye_color="blue eyed")["eye_color"] == "Blue" and net(ethnicity="white people")["ethnicity"] == "Caucasian"
+    assert net(urls=["https://stashdb.org/performers/1", "https://a.example"])["urls"] == ["https://a.example"]
+    assert net(fake_tits="Natural")["fake_tits"] is None and net(fiche={"gender": "FEMALE"}, fake_tits="Natural")["fake_tits"] == "Natural"
+    assert nettoyage.proches("height_cm", 178, 177) and not nettoyage.proches("height_cm", 173, 165)
+    assert nettoyage.proches("birthdate", "1981-01-25", "1981") and not nettoyage.proches("birthdate", "1984-10-21", "1986-10-21")
+
+
+def test_un_site_remplit_mais_ne_conteste_que_les_dates(acteurs):
+    faux, faire = acteurs
+    faux.performers[0].update(weight=60, eye_color="Blue", birthdate="1991-05-05")
+    faux.pages["https://site-a.example/marco"].update(eye_color="Brown", birthdate="1990-01-02", hair_color="Red")
+    faire("fiches_chercher")
+    assert {e["champ"] for e in voir(faire, "differences")["Marco Inventé"]["ecarts"]} == {"birthdate", "hair_color"}
 
 
 def test_par_nom_seulement_les_bases_utiles(acteurs):

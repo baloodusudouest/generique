@@ -8,6 +8,7 @@ import html
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+from . import nettoyage
 from .donnees import Donnees, normaliser
 from .fiches import Genre, cle_url, lien_de
 from .mesures import chemin_local
@@ -171,4 +172,5 @@ def par_nom(stash: Stash, d: Donnees, f: dict) -> list[dict]:
 
 PERFORMER = Genre("performer", f"query {{ findPerformers(filter: {{per_page: -1}}) {{ performers {{ {CHAMPS} }} }} }}",
                   f"query U($id: ID!) {{ findPerformer(id: $id) {{ {CHAMPS} }} }}", MUT_PERFORMER_MODIFIER,
-                  SIMPLES, {"alias_list": "autres noms", "urls": "liens"}, interroger, candidats, ailleurs, autres={"image": "photo"})
+                  SIMPLES, {"alias_list": "autres noms", "urls": "liens"}, interroger, candidats, ailleurs, autres={"image": "photo"},
+                  nettoyer=nettoyage.nettoyer, a_trancher=lambda champ, a, v, de: nettoyage.a_trancher(champ, de) and not nettoyage.proches(champ, a, v))

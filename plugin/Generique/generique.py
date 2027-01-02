@@ -1,4 +1,4 @@
-"""Générique 0.5.2 : mesures, lexique, tags en français, fusions, studios, performers. Écrit dans Stash seulement si le réglage l'autorise.
+"""Générique 0.5.3 : mesures, lexique, tags en français, fusions, studios, performers. Écrit dans Stash seulement si le réglage l'autorise.
 
 Bibliothèque standard seule : le script tourne dans le conteneur de Stash, qui le lance avec un JSON sur l'entrée
 standard : {"server_connection": {...}, "args": {"mode": …}}."""
@@ -18,7 +18,7 @@ from outils.donnees import Donnees, maintenant, normaliser  # noqa: E402
 from outils.lexique_base import CATEGORIES  # noqa: E402
 from outils.stash import Injoignable, Refus, Relais, Stash, journal, progression  # noqa: E402
 
-VERSION = "0.5.2"
+VERSION = "0.5.3"
 
 
 def relais_de(stash: Stash) -> tuple[Relais, dict]:

@@ -1,5 +1,12 @@
 # Changements
 
+## 0.5.3 — 02/01/2027
+Valeurs des sites nettoyées au moment de proposer (pas de nouvelle recherche à faire), après lecture des 500 premiers performers d'un vrai Stash.
+- Poids des scrapers du groupe Aylo écarté (divisé deux fois : 34 kg pour 75) ; leurs « mensurations » d'un homme sont en fait une longueur en pouces, convertie en cm dans le bon champ.
+- Fin de carrière de moins de deux ans écartée : les sites donnent la dernière année créditée, pas une retraite.
+- Pays en code à deux lettres, villes écartées ; « None » parasite et mots collés dans tatouages et piercings ; « faux seins » ignoré pour un homme ; adresses de StashDB jamais ajoutées comme liens.
+- Différences : plus rien pour un petit écart (taille, poids, longueur, année) ni pour une date moins précise ; un site remplit les vides mais ne conteste plus que les dates.
+
 ## 0.5.2 — 02/01/2027
 - Recherche des performers plus rapide : jusqu'à quatre sites lus en même temps pour une fiche ; chaque site garde sa question par seconde.
 - Résultats enregistrés chaque minute (avant : tous les 50 performers, soit une vingtaine de minutes perdues si la tâche était arrêtée avant).

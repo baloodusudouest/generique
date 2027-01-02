@@ -1,4 +1,4 @@
-// Générique 0.5.2 — page /plugin/generique de Stash : mesures, lexique, tags en français, studios, performers.
+// Générique 0.5.3 — page /plugin/generique de Stash : mesures, lexique, tags en français, studios, performers.
 // Sans JSX ni construction : React de Stash par PluginApi. Les écritures passent par generique.py, qui
 // les refuse tant que le réglage du plugin ne les autorise pas.
 (function () {

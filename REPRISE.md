@@ -2,11 +2,12 @@
 
 À lire en premier. L'installation réelle est décrite dans le coffre « Maison » (privé) ; cadrage : projet Claude `claude/generique-dossier.md` et `claude/generique-conseil.md`.
 
-## État (02/01/2027) : 0.5.2 publiée, à essayer ; 0.4.0 essayée sur le vrai Stash (99 studios remplis)
+## État (02/01/2027) : 0.5.3 publiée, à essayer ; 0.4.0 essayée sur le vrai Stash (99 studios remplis)
 - `outils/fiches.py` : moteur commun (chercher, proposer, écrire, annuler) ; un `Genre` par type dans `studios.py` et `performers.py`. `scrapers.py` : sites et Wikipédia.
+- `nettoyage.py` : règles sur les valeurs des sources, appliquées en proposant.
 - Historique en ajout seul (`historique_<genre>.jsonl`).
 - `scrapeMultiPerformers` de Stash 0.32.1 ne rend rien (condition inversée) : les performers sont demandés un par un.
-- **Jamais essayé sur un vrai Stash** : 0.5.2.
+- **Jamais essayé sur un vrai Stash** : 0.5.3.
 
 ## Étape 1 : tags (0.3.0)
 - `generique.py` : opérations de la page (`MODES`). `outils/` : `stash` (lecture, relais), `empreintes`, `mesures`, `traduction`, `lexique`, `lexique_base`, `tags` et `fusions` (seules écritures), `donnees`.
