@@ -211,6 +211,7 @@ def pers(nom, rid, **autres):
 def acteurs(banc, monkeypatch):
     faux, faire, dossier = banc
     monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sc, "BASES_NOM", {"site b"})
     monkeypatch.setattr(sc, "_lire_json", lambda url: {"query": {"pages": {"1": {"extract": BIO * 2, "categories": [{"title": "Category:Gay pornographic film actors"}]}}}})
     faux.performers = [performer(1, "Marco Inventé", 30, "p1", hair_color="Black"), performer(2, "Luca Faux", 8), performer(3, "Sans Rien", 1)]
     faux.fiches.update({("Performer", STASHDB, "p1"): [pers("Marco Inventé", "p1", birthdate="1990-01-02", height="180", hair_color="Brunette", gender="Male", country="FR",
@@ -293,6 +294,14 @@ def test_site_decoche_ou_en_panne(acteurs):
     faire("scrapers_choisir", id="SiteA", coche=True)
     faux.pages = {}
     assert "Site A : 1 erreurs" in faire("fiches_chercher", id="1")["message"]
+
+
+def test_par_nom_seulement_les_bases_utiles(acteurs):
+    faux, faire = acteurs
+    modele = next(s for s in faux.scrapers if s["name"] == "Site B")
+    faux.scrapers += [{**modele, "id": n, "name": n} for n in ("Javbus", "MrDeepFakes", "stash sqlite")]
+    vus = {s["nom"]: s["par_nom"] for s in faire("scrapers_lire")["scrapers"]}
+    assert vus == {"Javbus": False, "Site A": False, "Site B": True}
 
 
 def test_wikipedia_par_nom_seulement_un_acteur_porno(monkeypatch):

@@ -1,4 +1,4 @@
-// Générique 0.5.0 — page /plugin/generique de Stash : mesures, lexique, tags en français, studios, performers.
+// Générique 0.5.1 — page /plugin/generique de Stash : mesures, lexique, tags en français, studios, performers.
 // Sans JSX ni construction : React de Stash par PluginApi. Les écritures passent par generique.py, qui
 // les refuse tant que le réglage du plugin ne les autorise pas.
 (function () {
@@ -461,7 +461,7 @@
       try { await operation("scrapers_choisir", { id: s.id, coche: !s.coche }); } catch (x) { setErreur(x.message); }
     };
     return h("details", { className: "gen-bloc gen-large", onToggle: ouvrir }, h("summary", null, "Sites interrogés"),
-      h("p", { className: "gen-note" }, "Les scrapers installés dans Stash (Réglages › Fournisseurs de métadonnées). Wikipédia s'ajoute toujours. Un site qui échoue trois fois de suite est laissé jusqu'à la prochaine recherche."),
+      h("p", { className: "gen-note" }, "Les scrapers installés dans Stash (Réglages › Fournisseurs de métadonnées). Rien à décocher pour aller plus vite : un site n'est lu que si son adresse est déjà sur la fiche ou chez StashDB. « nom » : aussi interrogé par « Chercher ailleurs par le nom ». Wikipédia s'ajoute toujours. Un site qui échoue trois fois de suite est laissé jusqu'à la prochaine recherche."),
       erreur ? h("p", { className: "gen-note", role: "status" }, erreur) : null,
       liste ? liste.length ? h("div", { className: "gen-sites" }, liste.map((s) => h("label", { key: s.id, title: s.urls.join(", ") },
         h("input", { type: "checkbox", checked: s.coche, onChange: () => changer(s) }), h("span", null, s.nom, h("small", null, s.par_url && s.par_nom ? " adresse, nom" : s.par_url ? " adresse" : " nom")))))

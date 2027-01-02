@@ -17,19 +17,25 @@ from .stash import Injoignable, Stash, journal
 PAUSE = 1.0
 ECHECS = 3
 AGENT = "Generique/1.0 (plugin Stash personnel ; https://github.com/baloodusudouest/generique)"
+# Recherche par nom : seulement des bases généralistes où un acteur de porno gay a sa fiche. Les autres sites ne sont lus que par une adresse.
+BASES_NOM = {"gevi", "iafd", "cocksuckers guide", "waybig", "adultempire", "hotmovies", "freeones"}
+# Outils d'une autre nature (base locale, essais) et images truquées : jamais interrogés.
+ECARTES = {"multiscrape", "stash sqlite", "jellyfin", "performer image by scene cover", "mrdeepfakes"}
 REQ_LISTE = "query L($t: [ScrapeContentType!]!) { listScrapers(types: $t) { id name performer { urls supported_scrapes } scene { urls supported_scrapes } } }"
 
 
 def lister(stash: Stash, d: Donnees, sorte: str) -> list[dict]:
-    """sorte : « performer » ou « scene ». Tous cochés au départ, sauf les outils internes de Stash."""
+    """sorte : « performer » ou « scene ». Tous cochés au départ, sauf les outils écartés."""
     choix = d.lire("scrapers", {})
     res = []
     for s in stash.requete(REQ_LISTE, {"t": [sorte.upper()]}).get("listScrapers") or []:
         spec = s.get(sorte) or {}
         modes = spec.get("supported_scrapes") or []
-        if s["id"].startswith("builtin_autotag") or not ({"URL", "NAME"} & set(modes)):
+        nom = s["name"].strip().lower()
+        par_nom = "NAME" in modes and (sorte != "performer" or nom in BASES_NOM)
+        if s["id"].startswith("builtin_autotag") or nom in ECARTES or not ("URL" in modes or par_nom):
             continue
-        res.append({"id": s["id"], "nom": s["name"], "urls": spec.get("urls") or [], "par_nom": "NAME" in modes, "par_url": "URL" in modes,
+        res.append({"id": s["id"], "nom": s["name"], "urls": spec.get("urls") or [], "par_nom": par_nom, "par_url": "URL" in modes,
                     "coche": choix.get(s["id"], True)})
     return sorted(res, key=lambda s: s["nom"].lower())
 

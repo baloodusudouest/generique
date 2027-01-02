@@ -1,5 +1,9 @@
 # Changements
 
+## 0.5.1 — 02/01/2027
+- « Chercher ailleurs par le nom » : sept bases généralistes au plus, au lieu de tous les scrapers installés (plus d'une centaine sur une vraie installation, à une question par seconde).
+- Les outils qui ne sont pas des sites et les images truquées ne sont plus jamais interrogés.
+
 ## 0.5.0 — 02/01/2027
 Onglet Performers, sur le moteur de la 0.4.0.
 - Tous les champs de la fiche Stash : StashDB, puis ThePornDB, puis les sites. Poids, longueur, circoncision et biographie ne viennent que des sites ; entre plusieurs biographies, la plus longue.
