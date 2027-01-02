@@ -154,7 +154,7 @@ def chercher(stash: Stash, d: Donnees, g: Genre, bases: list[dict], avance=lambd
             with d.verrou():
                 d.ecrire(fichier, {k: v for k, v in {**d.lire(fichier, {}), **neuves}.items() if k in presentes})
             neuves.clear()
-    faites = 0
+    faites, dernier = 0, time.time()
     try:
         for n, f in enumerate(reste, 1):
             s = chercher_une(stash, d, g, f, bases, fiches, etat)
@@ -162,7 +162,8 @@ def chercher(stash: Stash, d: Donnees, g: Genre, bases: list[dict], avance=lambd
                 s["de"] += [x for x in (connues.get(f["id"]) or {}).get("de") or [] if x.get("garde")]
                 neuves[f["id"]] = s
                 faites += 1
-            if len(neuves) >= 50:
+            if len(neuves) >= 50 or time.time() - dernier > 60:
+                dernier = time.time()
                 garder()                                 # tâche annulée : Stash tue le script sans prévenir
             avance(n / len(reste))
     finally:

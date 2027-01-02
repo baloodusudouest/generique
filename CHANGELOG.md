@@ -1,5 +1,10 @@
 # Changements
 
+## 0.5.2 — 02/01/2027
+- Recherche des performers plus rapide : jusqu'à quatre sites lus en même temps pour une fiche ; chaque site garde sa question par seconde.
+- Résultats enregistrés chaque minute (avant : tous les 50 performers, soit une vingtaine de minutes perdues si la tâche était arrêtée avant).
+- Journal : durée moyenne de chaque site, toutes les 50 lectures.
+
 ## 0.5.1 — 02/01/2027
 - « Chercher ailleurs par le nom » : sept bases généralistes au plus, au lieu de tous les scrapers installés (plus d'une centaine sur une vraie installation, à une question par seconde).
 - Les outils qui ne sont pas des sites et les images truquées ne sont plus jamais interrogés.

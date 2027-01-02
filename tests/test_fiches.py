@@ -3,6 +3,7 @@
 import json
 import pathlib
 import sys
+import threading
 
 import pytest
 
@@ -11,7 +12,8 @@ sys.path[:0] = [str(RACINE), str(pathlib.Path(__file__).parent)]
 
 import generique  # noqa: E402
 from faux import STASHDB, TPDB, Faux, performer, studio  # noqa: E402
-from outils import fiches as fi, scrapers as sc  # noqa: E402
+from outils import fiches as fi, performers as pf, scrapers as sc  # noqa: E402
+from outils.donnees import Donnees  # noqa: E402
 
 RESEAU = {"name": "Grand Réseau", "remote_site_id": "r1", "urls": ["https://reseau.example"], "image": "https://img.example/r1.png", "aliases": ""}
 
@@ -294,6 +296,22 @@ def test_site_decoche_ou_en_panne(acteurs):
     faire("scrapers_choisir", id="SiteA", coche=True)
     faux.pages = {}
     assert "Site A : 1 erreurs" in faire("fiches_chercher", id="1")["message"]
+
+
+def test_sites_lus_ensemble_et_enregistrement_chaque_minute(acteurs, monkeypatch):
+    faux, faire = acteurs
+    faux.performers[0]["urls"] = ["https://site-b.example/luca"]
+    barriere = threading.Barrier(2, timeout=5)                # ne passe que si les deux sites sont demandés en même temps
+    vraie = pf.demander
+    monkeypatch.setattr(pf, "demander", lambda *a: barriere.wait() is not None and vraie(*a))
+    temps = iter(range(0, 10**6, 61))
+    monkeypatch.setattr(fi.time, "time", lambda: float(next(temps)))
+    ecrits, ecrire = [], Donnees.ecrire
+    monkeypatch.setattr(Donnees, "ecrire", lambda self, nom, x: (ecrits.append(nom), ecrire(self, nom, x))[1])
+    faire("fiches_chercher")
+    assert ecrits.count("sources_performer") >= 3              # trois fiches, une par « minute »
+    m = champs(voir(faire)["Marco Inventé"])
+    assert m["weight"] and m["details"][0].startswith(BIO.strip()[:20])
 
 
 def test_par_nom_seulement_les_bases_utiles(acteurs):

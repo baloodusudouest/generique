@@ -51,6 +51,7 @@ def demander(stash: Stash, etat: dict, nom: str, texte: str, variables: dict):
     e = etat.setdefault(nom, {"suite": 0, "erreurs": 0})
     if e["suite"] >= ECHECS:
         return None
+    debut = time.time()
     try:
         r = next(iter(stash.requete(texte, variables, delai=60, essais=1).values()))
         e["suite"] = 0
@@ -61,6 +62,9 @@ def demander(stash: Stash, etat: dict, nom: str, texte: str, variables: dict):
         journal("w", f"Générique : scraper {nom} — {str(x)[:160]}" + (" ; laissé de côté" if e["suite"] == ECHECS else ""))
         return None
     finally:
+        e["fois"], e["duree"] = e.get("fois", 0) + 1, e.get("duree", 0) + time.time() - debut
+        if e["fois"] % 50 == 0:
+            journal("i", f"Générique : {nom}, {e['fois']} lectures, {e['duree'] / e['fois']:.1f} s en moyenne")
         time.sleep(PAUSE)
 
 

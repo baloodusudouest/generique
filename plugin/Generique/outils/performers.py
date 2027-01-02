@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import html
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from .donnees import Donnees, normaliser
 from .fiches import Genre, cle_url, lien_de
@@ -13,6 +14,7 @@ from .mesures import chemin_local
 from .scrapers import demander, lister, scraper_de, wikipedia
 from .stash import MUT_PERFORMER_MODIFIER, Stash
 
+ENSEMBLE = 4                             # sites interrogés en même temps pour une fiche
 SIMPLES = {"disambiguation": "désambiguïsation", "gender": "genre", "birthdate": "date de naissance", "death_date": "date du décès", "country": "pays",
            "ethnicity": "ethnicité", "hair_color": "cheveux", "eye_color": "yeux", "height_cm": "taille (cm)", "weight": "poids (kg)",
            "penis_length": "longueur du pénis (cm)", "circumcised": "circoncis", "measurements": "mensurations", "fake_tits": "faux seins",
@@ -120,22 +122,35 @@ def ailleurs(stash: Stash, d: Donnees, f: dict, sources: list[dict], etat: dict)
     scrapers = etat.setdefault("", {"suite": 0, "erreurs": 0, "liste": None})
     if scrapers["liste"] is None:
         scrapers["liste"] = lister(stash, d, "performer")
-    res, vues = [], set()
+    wiki, a_lire, vues = "", [], set()
     for u in [*(f.get("urls") or []), *(u for s in sources for u in s["champs"]["urls"])]:
         if ".wikipedia.org/wiki/" in u and "wikipedia" not in vues:
             vues.add("wikipedia")
-            res += _wiki(f, wikipedia(url=u), True)
+            wiki = u
             continue
         s = scraper_de(u, scrapers["liste"])
         if not s or s["id"] in vues:
             continue
         vues.add(s["id"])
-        r = demander(stash, etat, s["nom"], REQ_URL, {"u": u})
-        if r:
-            n = _norme(r)
-            n["champs"].update(alias_list=[], urls=[])                      # noms et adresses : seulement ceux des bases
-            res.append({**n, "base": s["nom"], "adresse": "", "sur": True})
-    return res
+        a_lire.append((s["nom"], u))
+
+    def lire(x):
+        nom, u = x
+        r = demander(stash, etat, nom, REQ_URL, {"u": u}) if nom else wikipedia(url=u)
+        if not nom:
+            return _wiki(f, r, True)
+        if not r:
+            return []
+        n = _norme(r)
+        n["champs"].update(alias_list=[], urls=[])                          # noms et adresses : seulement ceux des bases
+        return [{**n, "base": nom, "adresse": "", "sur": True}]
+
+    # Des sites différents en même temps ; chaque site garde sa question par seconde. L'ordre des réponses reste celui des adresses.
+    taches = ([("", wiki)] if wiki else []) + a_lire
+    if not taches:
+        return []
+    with ThreadPoolExecutor(ENSEMBLE) as pool:
+        return [y for r in pool.map(lire, taches) for y in r]
 
 
 def par_nom(stash: Stash, d: Donnees, f: dict) -> list[dict]:
