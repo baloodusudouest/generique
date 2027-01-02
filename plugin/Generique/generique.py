@@ -1,4 +1,4 @@
-"""Générique 0.3.0 (étape 1) : mesures, lexique, tags en français, fusions. Écrit dans Stash seulement si le réglage l'autorise.
+"""Générique 0.4.0 : mesures, lexique, tags en français, fusions, studios. Écrit dans Stash seulement si le réglage l'autorise.
 
 Bibliothèque standard seule : le script tourne dans le conteneur de Stash, qui le lance avec un JSON sur l'entrée
 standard : {"server_connection": {...}, "args": {"mode": …}}."""
@@ -13,12 +13,12 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from outils import empreintes, fusions as fu, lexique as lx, mesures, tags as tg, traduction as tr  # noqa: E402
+from outils import empreintes, fiches as fi, fusions as fu, lexique as lx, mesures, studios as st, tags as tg, traduction as tr  # noqa: E402
 from outils.donnees import Donnees, maintenant, normaliser  # noqa: E402
 from outils.lexique_base import CATEGORIES  # noqa: E402
 from outils.stash import Injoignable, Refus, Relais, Stash, journal, progression  # noqa: E402
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 
 def relais_de(stash: Stash) -> tuple[Relais, dict]:
@@ -265,7 +265,7 @@ def tags_lire(stash: Stash, d: Donnees, args: dict) -> dict:
     s = d.lire("sauvegarde", {})
     historique, lexique, liens = d.lire("historique", []), d.lire("lexique", {}), d.lire("liens", {})
     tags, endpoint = tg.lire_tags(stash), stashdb(stash)
-    return {"a_lier": tg.sans_lien(lexique, tags, liens, endpoint) if endpoint else [], "ecritures": stash.ecritures_autorisees(), "par_appel": tg.PAR_APPEL, "sauvegarde": s.get("date"),
+    return {"a_lier": tg.sans_lien(lexique, tags, liens, endpoint) if endpoint else [], "stashdb": bool(endpoint), "ecritures": stash.ecritures_autorisees(), "par_appel": tg.PAR_APPEL, "sauvegarde": s.get("date"),
             "sauvegarde_valable": time.time() - (s.get("a") or 0) <= tg.SAUVEGARDE_VALABLE,
             "plan": tg.plan(lexique, tags, d.lire("categories", {}), liens), "fusions": fu.prevues(lexique, tags),
             "fusionnes": [{"date": f["date"], "de": f["de"]["name"], "vers": f["vers"]["name"], "id": f["vers"]["id"]} for f in reversed(d.lire("fusions", []))],
@@ -298,6 +298,72 @@ def descriptions_coller(stash: Stash, d: Donnees, args: dict) -> dict:
             d.ecrire("lexique", lexique)
     refus = f" ; {len(b['refusees'])} refusées : {' — '.join(b['refusees'][:5])}" if b["refusees"] else ""
     return {"message": f"{b['reprises']} descriptions reprises{refus}"}
+
+
+GENRES = {"studio": st.STUDIO}
+
+
+def _genre(args: dict) -> fi.Genre:
+    if args.get("genre") not in GENRES:
+        raise Refus("Genre de fiche inconnu.")
+    return GENRES[args["genre"]]
+
+
+def fiches_chercher(stash: Stash, d: Donnees, args: dict) -> dict:
+    """Tâche de Stash, ou une seule fiche demandée par la page. Ne fait que lire."""
+    g = _genre(args)
+    b = fi.chercher(stash, d, g, empreintes.bases(stash), progression, int(args.get("limite") or 0), [str(args["id"])] if args.get("id") else None)
+    message = f"{b['faites']} fiches cherchées ({g.nom})" + (f", {b['reste']} à redemander" if b["reste"] else "") \
+        + "".join(f" ; {n} : {e} erreurs" for n, e in b["erreurs"].items())
+    journal("i", f"Générique : {message}")
+    return {"message": message}
+
+
+def fiches_lire(stash: Stash, d: Donnees, args: dict) -> dict:
+    g, s = _genre(args), d.lire("sauvegarde", {})
+    historique = d.journal(f"historique_{g.nom}")
+    return {**fi.ecran(stash, d, g, stashdb(stash), str(args.get("liste") or "a_remplir"), max(0, int(args.get("page") or 0)),
+                       str(args.get("cherche") or ""), mesures.chemin_local),
+            "stashdb": bool(stashdb(stash)), "ecritures": stash.ecritures_autorisees(), "sauvegarde": s.get("date"),
+            "sauvegarde_valable": time.time() - (s.get("a") or 0) <= tg.SAUVEGARDE_VALABLE,
+            "actifs": [e["n"] for e in historique if e["etat"] in ("fait", "en cours")][::-1],
+            "historique": [{"n": e["n"], "date": e["date"], "id": e["id"], "nom": e["nom"], "etat": e["etat"],
+                            "quoi": "réseau créé" if e.get("creation") else ", ".join(g.libelles[c] for c in [*e["avant"], *(["image"] if "image" in e else [])])}
+                           for e in historique[::-1][:100]]}
+
+
+def fiches_appliquer(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        return fi.appliquer(stash, d, _genre(args), _liste(args, "choix"), mesures.chemin_local)
+
+
+def fiches_annuler(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        return fi.annuler(stash, d, _genre(args), [int(n) for n in _liste(args, "numeros")], mesures.chemin_local)
+
+
+def fiches_lier(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        nom = fi.lier(stash, d, _genre(args), str(args.get("id")), str(args.get("lien")), stashdb(stash), mesures.chemin_local)
+    return {"message": f"« {nom} » est lié. Ce que StashDB en dit est maintenant dans « À remplir »."}
+
+
+def fiches_refuser(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        fi.refuser(d, _genre(args), str(args.get("id")), str(args.get("champ")), _liste(args, "valeurs"))
+    return {"message": "refus retenu"}
+
+
+def studios_coller(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        b = st.coller(stash, d, args.get("texte"))
+    refus = f" ; {len(b['refusees'])} refusées : {' — '.join(b['refusees'][:5])}" if b["refusees"] else ""
+    return {"message": f"{b['reprises']} descriptions reprises{refus}"}
+
+
+def studios_reseaux(stash: Stash, d: Donnees, args: dict) -> dict:
+    with d.verrou():
+        return st.creer_reseaux(stash, d, [str(i) for i in _liste(args, "ids")], stashdb(stash))
 
 
 def tags_sauvegarder(stash: Stash, d: Donnees, args: dict) -> dict:
@@ -340,7 +406,9 @@ def lire(stash: Stash, d: Donnees, args: dict) -> dict:
     }
 
 
-MODES = {"calculer": calculer, "lire": lire, "essai_lancer": essai_lancer, "relever": relever, "voter": voter, "reveler": reveler, "tags_lire": tags_lire, "tags_sauvegarder": tags_sauvegarder,
+MODES = {"fiches_chercher": fiches_chercher, "fiches_lire": fiches_lire, "fiches_appliquer": fiches_appliquer, "fiches_annuler": fiches_annuler,
+         "fiches_lier": fiches_lier, "fiches_refuser": fiches_refuser, "studios_coller": studios_coller, "studios_reseaux": studios_reseaux,
+         "calculer": calculer, "lire": lire, "essai_lancer": essai_lancer, "relever": relever, "voter": voter, "reveler": reveler, "tags_lire": tags_lire, "tags_sauvegarder": tags_sauvegarder,
          "tags_appliquer": tags_appliquer, "tags_annuler": tags_annuler, "tags_liens": tags_liens, "tags_fusionner": tags_fusionner,
          "descriptions_coller": descriptions_coller,
          "lexique_proposer": lexique_proposer, "lexique_enregistrer": lexique_enregistrer, "lexique_copier": lexique_copier, "lexique_coller": lexique_coller}

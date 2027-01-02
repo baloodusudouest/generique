@@ -1,6 +1,6 @@
 name: Générique
 description: Identifie les scènes et améliore tags, performers et studios (porno gay, tags en français). Écritures coupées par défaut. Page « Générique » dans la barre de Stash.
-version: 0.3.0
+version: 0.4.0
 url: https://github.com/baloodusudouest/generique
 exec:
   - python3
@@ -14,10 +14,15 @@ ui:
 settings:
   ecritures:
     displayName: Autoriser les écritures
-    description: Coupé, Générique ne fait que lire. Allumé, l'onglet Tags peut renommer les tags validés (après une sauvegarde, avec retour en arrière).
+    description: Coupé, Générique ne fait que lire. Allumé, la page peut modifier les tags et les studios que tu choisis (après une sauvegarde, avec retour en arrière).
     type: BOOLEAN
 tasks:
   - name: "Générique : calculer (à blanc)"
     description: Lit toute la collection, cherche par empreinte les scènes sans lien (StashDB, ThePornDB) et compte ce qui manque. N'écrit rien dans Stash.
     defaultArgs:
       mode: calculer
+  - name: "Générique : chercher les studios"
+    description: Lit sur StashDB et ThePornDB le logo, le réseau, les liens et les autres noms des studios. N'écrit rien dans Stash.
+    defaultArgs:
+      mode: fiches_chercher
+      genre: studio

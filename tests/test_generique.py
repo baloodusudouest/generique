@@ -1,4 +1,4 @@
-"""Générique 0.3.0 : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
+"""Générique : empreintes, mesures, traduction, lexique. Sans réseau extérieur, noms inventés."""
 
 import json
 import pathlib
@@ -11,7 +11,7 @@ RACINE = pathlib.Path(__file__).parent.parent / "plugin" / "Generique"
 sys.path[:0] = [str(RACINE), str(pathlib.Path(__file__).parent)]
 
 import generique  # noqa: E402
-from faux import ANGLAIS, STASHDB, TPDB, Faux, resultat, scene, tag  # noqa: E402
+from faux import ANGLAIS, STASHDB, TPDB, Faux, resultat, scene, studio, tag  # noqa: E402
 from outils.donnees import Donnees  # noqa: E402
 from outils import empreintes, lexique as lx, mesures, traduction as tr  # noqa: E402
 
@@ -191,10 +191,10 @@ def test_lexique_de_depart_coherent():
 
 # --- garde-fous -------------------------------------------------------------------------------------------------
 
-def test_quatre_ecritures_connues_et_pas_une_de_plus():
+def test_ecritures_connues_et_pas_une_de_plus():
     import re
     textes = [m for f in RACINE.rglob("*.py") for m in re.findall(r"mutation \w+\(.*", f.read_text(encoding="utf-8"))]
-    assert len(textes) == 4 and len(generique.Stash.ecrire.__globals__["MUTATIONS"]) == 4
+    assert len(textes) == 6 and len(generique.Stash.ecrire.__globals__["MUTATIONS"]) == 6
     with pytest.raises(ValueError):
         generique.Stash({}).requete("mutation { x }")
     with pytest.raises(ValueError):

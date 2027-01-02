@@ -11,12 +11,12 @@ PLUGIN = ICI.parent / "plugin" / "Generique"
 sys.path[:0] = [str(PLUGIN), str(ICI)]
 
 import generique  # noqa: E402
-from faux import ANGLAIS, STASHDB, Faux, resultat, scene, tag  # noqa: E402
-from outils import empreintes  # noqa: E402
+from faux import ANGLAIS, STASHDB, Faux, resultat, scene, studio, tag  # noqa: E402
+from outils import empreintes, fiches  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 MODULES, SORTIE = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-empreintes.time.sleep = lambda s: None
+empreintes.time.sleep = fiches.time.sleep = lambda s: None
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base href="/">
 <link rel="stylesheet" href="/m/bootstrap/dist/css/bootstrap.min.css"><link rel="stylesheet" href="/p/generique.css">
 <style>body{background:#202b33;color:#f5f8fa}a{color:#48aff0}.nav-tabs{border-color:#394b59}.text-input,.input-control{background:#30404d;color:#f5f8fa;border:0}</style></head>
@@ -32,6 +32,13 @@ def main():
     noms = ["Blowjob", "Oral Sex", "Twink", "Un nom de tag particulièrement long qui ne tient pas sur une ligne", "Gym", "Fellation"] + [f"Tag {i}" for i in range(70)]
     faux = Faux([scene(i) for i in range(1, 9)] + [scene(i, lien=True, details=ANGLAIS * (1 + i % 3)) for i in range(20, 80)],
                 [tag(i, n, 90 - i) for i, n in enumerate(noms, 1)])
+    IMG = f"http://127.0.0.1:{faux.port}/image.svg"
+    faux.studios = [studio(1, "Studio Un", 40, "s1"), studio(2, "Un studio au nom vraiment très long pour un téléphone", 9, "s2", image_path="http://x/image.svg"), studio(3, "Studio Trois", 5)]
+    reseau = {"name": "Grand Réseau", "remote_site_id": "r1", "urls": [], "image": None, "aliases": ""}
+    faux.fiches = {("Studio", STASHDB, q): [{"name": n, "remote_site_id": r, "aliases": "Alias A, Alias B", "urls": ["https://www.un-site-au-nom-interminable.example/avec/un/chemin/sans/espace"],
+                                             "image": IMG, "details": None, "parent": reseau}]
+                   for q, n, r in (("s1", "Studio Un", "s1"), ("s2", "Deux", "s2"), ("Studio Trois", "Studio Trois", "s3"))}
+    faux.taches = {"Générique : chercher les studios": {"mode": "fiches_chercher", "genre": "studio"}}
     faux.bases[STASHDB] = {"1": [resultat("a", "OSHASH", "oshash1")], "2": [resultat("b", "PHASH", "phash2")],
                            "3": [resultat("c", "PHASH", "phash3", confirmations=1), resultat("d", "PHASH", "x")]}
     with tempfile.TemporaryDirectory() as dossier, sync_playwright() as pw:
@@ -39,6 +46,8 @@ def main():
             or {"error": "refusé"}
 
         def fichier(chemin):
+            if "image" in chemin:
+                return 200, b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="#7d5125"/></svg>', "image/svg+xml"
             if chemin == "/":
                 return 200, PAGE.encode(), "text/html; charset=utf-8"
             f = MODULES / chemin[3:] if chemin.startswith("/m/") else PLUGIN / chemin[3:] if chemin.startswith("/p/") else None
@@ -114,6 +123,25 @@ def main():
             p.get_by_role("button", name="Fusionner le tag coché").click()
             p.get_by_text("1 tag fusionné.").wait_for()
             assert not any(t["name"] == f"Tag {n}" for t in faux.tags)
+            p.get_by_role("tab", name="Studios").click()
+            if nom == "pc":
+                p.get_by_role("button", name="Chercher 3 studios").click()
+                p.get_by_text("3 studios cherchés sur 3").wait_for()
+            p.get_by_text("Réseaux absents de Stash : 1").click()
+            voir("studios")
+            for liste in ("Lien à choisir", "Images"):
+                p.get_by_role("button", name=liste).click()
+                p.locator(".gen-cartes li").first.wait_for()
+                voir("studios-" + liste.split()[0].lower())
+            if nom == "pc":
+                p.get_by_role("button", name="À remplir").click()
+                p.get_by_role("button", name="Remplir tout (2)").click()
+                p.get_by_text("2 studios modifiés.").wait_for()
+                p.get_by_role("button", name="Lien à choisir").click()
+                p.get_by_role("button", name="C'est lui").click()
+                p.get_by_text("« Studio Trois » est lié").wait_for()
+                faux.studios[2]["stash_ids"] = []
+                faux.operation({"mode": "fiches_chercher", "genre": "studio", "id": "3"})
             assert not erreurs, erreurs
             p.close()
         nav.close()

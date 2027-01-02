@@ -34,6 +34,12 @@ def tag(i, nom, scenes=3, alias=()):
             "scene_count": scenes, "stash_ids": [], "parents": []}
 
 
+def studio(i, nom, scenes=3, lien="", parent=None, base=STASHDB, **autres):
+    return {"id": str(i), "name": nom, "details": "", "aliases": [], "urls": [], "image_path": f"http://localhost:9999/studio/{i}/image?default=true",
+            "scene_count": scenes, "parent_studio": {"id": str(parent)} if parent else None, "child_studios": [],
+            "stash_ids": [{"endpoint": base, "stash_id": lien}] if lien else [], **autres}
+
+
 class Faux:
     def __init__(self, scenes=(), tags=(), studios=(), performers=(), groupes=()):
         self.scenes, self.tags = list(scenes), list(tags)
@@ -47,6 +53,8 @@ class Faux:
         self.plugins = {"PlexSync": {"adresse": "", "jeton": "j"}, "Bobine": {"nom_tag_film": "Mon Film"}}
         self.ecritures: list = []
         self.stashdb: dict = {}                                # nom cherché → tags de StashDB
+        self.fiches: dict = {}                                 # ("Studio" ou "Performer", base, question) → réponses
+        self.taches: dict = {}                                 # nom de tâche → arguments
         self.panne_ecriture = ""
         self.operation = None                                  # pour la page : fonction(args) → sortie du script
         faux = self
@@ -102,6 +110,21 @@ class Faux:
         i = v["i"]
         if "backupDatabase" in q:
             return {"data": {"backupDatabase": None}}
+        for genre, liste in (("studio", self.studios), ("performer", self.performers)):
+            if f"{genre}Create" in q:
+                liste.append(studio(900 + len(liste), i["name"], 0, stash_ids=i["stash_ids"], urls=i["urls"]))
+                return {"data": {f"{genre}Create": liste[-1]}}
+            if f"{genre}Update" in q:
+                f = next(x for x in liste if x["id"] == i["id"])
+                for k, x in i.items():
+                    if k == "parent_id":
+                        f["parent_studio"] = {"id": x} if x else None
+                    elif k == "image":
+                        f["image_path"] = f"http://localhost:9999/{genre}/{i['id']}/image" + ("" if x else "?default=true")
+                        f["recue"] = x
+                    else:
+                        f[k] = x
+                return {"errors": [{"message": "réponse perdue"}]} if self.panne_ecriture == "apres" else {"data": {f"{genre}Update": f}}
         if "tagsMerge" in q:
             s = next(t for t in self.tags if t["id"] == i["source"][0])
             c = next(t for t in self.tags if t["id"] == i["destination"])
@@ -128,6 +151,13 @@ class Faux:
     def graphql(self, q, v):
         if q.startswith("mutation") and "runPlugin" not in q:
             return self.ecrire(q, v)
+        for genre, liste in (("Studio", self.studios), ("Performer", self.performers)):
+            if f"find{genre}(" in q:
+                return {"data": {f"find{genre}": next((x for x in liste if x["id"] == v["id"]), None)}}
+            if f"scrapeSingle{genre}(" in q and "$e" in q:
+                if v["e"] in self.bases_en_panne:
+                    return {"errors": [{"message": "base en panne"}]}
+                return {"data": {f"scrapeSingle{genre}": self.fiches.get((genre, v["e"], v["q"]), [])}}
         if "findTag(" in q:
             t = next((t for t in self.tags if t["id"] == v["id"]), None)
             return {"data": {"findTag": t and {**t, "children": [{"id": x["id"]} for x in self.tags if {"id": t["id"]} in x["parents"]]}}}
@@ -156,7 +186,7 @@ class Faux:
         if "runPluginOperation" in q:
             return {"data": {"runPluginOperation": self.operation(v["a"])}}
         if "runPluginTask" in q:
-            self.operation({"mode": "calculer"})
+            self.operation(self.taches.get(v["t"], {"mode": "calculer"}))
             return {"data": {"runPluginTask": "1"}}
         if "findJob" in q:
             return {"data": {"findJob": {"status": "FINISHED", "progress": 1, "error": None}}}

@@ -59,6 +59,33 @@ class Donnees:
             os.replace(chemin, chemin + ".bak")
         os.replace(temporaire, chemin)
 
+    def ajouter(self, nom: str, ligne: dict) -> None:
+        """Journal en ajout seul, une ligne par évènement : jamais réécrit, même avec des milliers de fiches."""
+        with open(os.path.join(self.dossier, nom + ".jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def journal(self, nom: str) -> list[dict]:
+        """Entrées du journal, du plus ancien au plus récent ; une ligne de même numéro complète la première."""
+        res: dict[int, dict] = {}
+        try:
+            with open(os.path.join(self.dossier, nom + ".jsonl"), encoding="utf-8") as f:
+                for ligne in f:
+                    try:
+                        e = json.loads(ligne)
+                    except ValueError:                # coupure pendant l'écriture de cette ligne
+                        continue
+                    res[e["n"]] = {**res.get(e["n"], {}), **e}
+        except FileNotFoundError:
+            pass
+        return list(res.values())
+
+    def numero(self, nom: str) -> int:
+        n = self.lire(nom + "_n", 0) + 1
+        self.ecrire(nom + "_n", n)
+        return n
+
     @contextlib.contextmanager
     def verrou(self):
         """Une opération de la page à la fois pour lire, modifier et réécrire un fichier."""

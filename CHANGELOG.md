@@ -1,5 +1,14 @@
 # Changements
 
+## 0.4.0 — 02/01/2027
+Onglet Studios (moteur commun, prêt pour les performers).
+- Recherche dans une tâche de Stash, qui ne fait que lire : logo, réseau, liens, autres noms (StashDB, ThePornDB). Une fiche est revue chaque trimestre.
+- Champs vides : par lot ou fiche par fiche, avec des cases. Champ déjà rempli : différence à changer ou à garder, le choix est retenu. Logo en place : galerie ; l'ancien est conservé et revient avec « Annuler ».
+- Réseau absent de Stash : proposé, jamais créé sans case cochée. Un studio n'est jamais son propre ancêtre ; un autre nom déjà pris est laissé.
+- Studio sans lien : proposé un par un. Descriptions collées en texte (« nom du studio | description »).
+- Historique en ajout seul, un fichier par genre. Six écritures possibles en tout.
+- Onglet Tags : le bloc « Liens StashDB » dit pourquoi il n'y a rien à chercher au lieu de disparaître.
+
 ## 0.3.0 — 01/01/2027
 - Descriptions : collées en texte (« nom anglais | description »), écrites seulement dans une fiche qui n'en a pas.
 - Liens StashDB : cherchés par le nom anglais exact, un même lien jamais donné à deux tags, un lien déjà posé jamais changé.

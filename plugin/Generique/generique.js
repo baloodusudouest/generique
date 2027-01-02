@@ -1,4 +1,4 @@
-// Générique 0.3.0 — page /plugin/generique de Stash : mesures, lexique des tags, tags en français.
+// Générique 0.4.0 — page /plugin/generique de Stash : mesures, lexique, tags en français, studios.
 // Sans JSX ni construction : React de Stash par PluginApi. Les écritures passent par generique.py, qui
 // les refuse tant que le réglage du plugin ne les autorise pas.
 (function () {
@@ -234,6 +234,73 @@
         h("p", { className: "gen-note" }, "Les tags qui auraient le même nom ne sont pas validés en lot : chacun se tranche à la main.")) : null);
   }
 
+  // --- écritures par petits paquets -------------------------------------------------------------------------
+  // On peut arrêter entre deux paquets, et fermer la page n'interrompt jamais une fiche en cours d'écriture.
+
+  function useLots(lire, parAppel) {
+    const [note, setNote] = useState(null);
+    const [avance, setAvance] = useState(null);
+    const arret = useRef(false);
+    const vivant = useRef(true);
+    const charger = useCallback(async () => {
+      try {
+        await lire();
+      } catch (e) {
+        if (vivant.current) setNote({ erreur: true, texte: e.message });
+      }
+    }, [lire]);
+    useEffect(() => { vivant.current = true; charger(); return () => { vivant.current = false; }; }, [charger]);
+    useEffect(() => () => { arret.current = true; }, []);
+    const derouler = async (mode, cle, liste, fini, args) => {
+      arret.current = false;
+      setNote(null);
+      let faits = 0;
+      const refuses = [];
+      try {
+        for (let i = 0; i < liste.length && !arret.current; i += parAppel) {
+          if (vivant.current) setAvance({ fait: i, total: liste.length });
+          const r = await operation(mode, Object.assign({ [cle]: JSON.stringify(liste.slice(i, i + parAppel)) }, args));
+          faits += r.faits;
+          refuses.push(...r.refuses);
+          if (r.refuses.length >= parAppel) throw new Error(`Arrêté, tout un paquet est refusé : ${r.refuses[0].raison}`);
+        }
+        if (vivant.current) setNote({ erreur: refuses.length > 0, texte: `${fini(faits)}.${refuses.length ? ` ${nombre(refuses.length)} refus : ${refuses.slice(0, 3).map((x) => x.raison).join(" ; ")}` : ""}` });
+      } catch (e) {
+        if (vivant.current) setNote({ erreur: true, texte: `${e.message} (${fini(faits)} avant l'arrêt)` });
+      }
+      if (vivant.current) setAvance(null);
+      await charger();
+    };
+    // Une seule demande : message du script, puis relecture.
+    const demander = async (mode, args, attente) => {
+      setAvance({ fait: 0, total: 0, texte: attente });
+      setNote(null);
+      let bon = true;
+      try {
+        const r = await operation(mode, args);
+        if (r && r.message && vivant.current) setNote({ texte: r.message });
+      } catch (e) {
+        bon = false;
+        if (vivant.current) setNote({ erreur: true, texte: e.message });
+      }
+      if (vivant.current) setAvance(null);
+      await charger();
+      return bon;
+    };
+    return { note, setNote, avance, charger, derouler, demander, sauver: () => demander("tags_sauvegarder", {}, "Sauvegarde en cours…"), arreter: () => { arret.current = true; } };
+  }
+
+  const Ecritures = ({ d, occupe, avance, sauver, arreter, children }) => h("section", { className: "gen-bloc gen-large" }, h("h4", null, "Écrire dans Stash"),
+    h("p", { className: "gen-note" }, d.sauvegarde ? `Dernière sauvegarde par Générique : ${date(d.sauvegarde)}${d.sauvegarde_valable ? "." : ", à refaire (plus de douze heures)."}` : "Aucune sauvegarde faite par Générique : c'est la première chose à faire."),
+    h("div", { className: "gen-actions" },
+      h("button", { className: "btn btn-primary", disabled: !d.ecritures || occupe, onClick: sauver }, "Sauvegarder Stash"), children,
+      occupe && avance.total ? h("button", { className: "btn btn-danger", onClick: arreter }, "Arrêter") : null,
+      occupe ? h("span", { role: "status" }, avance.total ? `${nombre(avance.fait)} sur ${nombre(avance.total)}…` : avance.texte || "En cours…") : null));
+
+  const Alertes = ({ d, note }) => h(React.Fragment, null,
+    !d.ecritures ? h("div", { className: "alert alert-warning", role: "status" }, "Écritures coupées : tu peux tout regarder, rien ne sera modifié. Pour les allumer : Réglages › Plugins › Générique › Autoriser les écritures, puis recharge la page.") : null,
+    note ? h("div", { className: `alert ${note.erreur ? "alert-danger" : "alert-success"}`, role: "status" }, note.texte) : null);
+
   // --- onglet Tags : écrire dans Stash ------------------------------------------------------------------------
 
   const ETATS = [["a_faire", "À faire"], ["bloque", "Bloqués"], ["fait", "Faits"]];
@@ -256,10 +323,10 @@
       faites.length ? h("p", { className: "gen-note" }, `Déjà fusionnés : ${faites.slice(0, 100).map((f) => `${f.de} → ${f.vers}`).join(", ")}.`) : null);
   }
 
-  function Descriptions({ occupe, coller }) {
+  function Descriptions({ occupe, coller, aide, champ }) {
     const [texte, setTexte] = useState("");
     return h("details", { className: "gen-bloc gen-large gen-relecture" }, h("summary", null, "Coller des descriptions"),
-      h("p", { className: "gen-note" }, "Une ligne par tag : nom anglais | description. Elles apparaissent ensuite dans « À faire » et ne remplacent jamais une description déjà remplie."),
+      h("p", { className: "gen-note" }, aide || "Une ligne par tag : nom anglais | description. Elles apparaissent ensuite dans « À faire » et ne remplacent jamais une description déjà remplie."),
       h("textarea", { className: "form-control text-input", rows: 6, "aria-label": "Descriptions en texte", spellCheck: false, value: texte, onChange: (e) => setTexte(e.target.value) }),
       h("button", { className: "btn btn-primary", disabled: occupe || !texte.trim(), onClick: async () => { if (await coller(texte)) setTexte(""); } }, "Reprendre les descriptions"));
   }
@@ -268,19 +335,7 @@
     const [d, setD] = useState(null);
     const [etat, setEtat] = useState("a_faire");
     const [page, setPage] = useState(0);
-    const [note, setNote] = useState(null);
-    const [avance, setAvance] = useState(null);
-    const arret = useRef(false);
-    const vivant = useRef(true);
-    const charger = useCallback(async () => {
-      try {
-        const x = await operation("tags_lire");
-        if (vivant.current) setD(x);
-      } catch (e) {
-        if (vivant.current) setNote({ erreur: true, texte: e.message });
-      }
-    }, []);
-    useEffect(() => { vivant.current = true; charger(); return () => { vivant.current = false; arret.current = true; }; }, [charger]);
+    const { note, setNote, avance, charger, derouler, sauver, arreter } = useLots(useCallback(async () => setD(await operation("tags_lire")), []), d ? d.par_appel : 10);
     if (!d) return h("p", { className: "gen-note" }, note ? note.texte : "Chargement…");
 
     const occupe = !!avance;
@@ -289,27 +344,6 @@
     const actifs = d.historique.filter((e) => e.etat !== "annulé");
     const pret = d.ecritures && d.sauvegarde_valable && !occupe;
 
-    // Par petits paquets : on peut arrêter entre deux, et fermer la page n'interrompt jamais une fiche en cours d'écriture.
-    const derouler = async (mode, cle, liste, fini) => {
-      arret.current = false;
-      setNote(null);
-      let faits = 0;
-      const refuses = [];
-      try {
-        for (let i = 0; i < liste.length && !arret.current; i += d.par_appel) {
-          if (vivant.current) setAvance({ fait: i, total: liste.length });
-          const r = await operation(mode, { [cle]: JSON.stringify(liste.slice(i, i + d.par_appel)) });
-          faits += r.faits;
-          refuses.push(...r.refuses);
-          if (r.refuses.length >= d.par_appel) throw new Error(`Arrêté, tout un paquet est refusé : ${r.refuses[0].raison}`);
-        }
-        if (vivant.current) setNote({ erreur: refuses.length > 0, texte: `${fini(faits)}.${refuses.length ? ` ${nombre(refuses.length)} refus : ${refuses.slice(0, 3).map((x) => x.raison).join(" ; ")}` : ""}` });
-      } catch (e) {
-        if (vivant.current) setNote({ erreur: true, texte: `${e.message} (${fini(faits)} avant l'arrêt)` });
-      }
-      if (vivant.current) setAvance(null);
-      await charger();
-    };
     const appliquer = (lignes) => derouler("tags_appliquer", "ids", lignes.map((l) => l.id), (n) => `${pluriel(n, "tag")} ${n > 1 ? "modifiés" : "modifié"}`);
     const annuler = (es) => derouler("tags_annuler", "numeros", es.map((e) => e.n), (n) => `${pluriel(n, "tag")} remis comme avant`);
     const fusionner = (lignes) => derouler("tags_fusionner", "ids", lignes.map((l) => l.id), (n) => `${pluriel(n, "tag")} ${n > 1 ? "fusionnés" : "fusionné"}`);
@@ -324,36 +358,20 @@
         return false;
       }
     };
-    const sauver = async () => {
-      setAvance({ fait: 0, total: 0 });
-      setNote(null);
-      try {
-        setNote({ texte: (await operation("tags_sauvegarder")).message });
-      } catch (e) {
-        setNote({ erreur: true, texte: e.message });
-      }
-      setAvance(null);
-      await charger();
-    };
     const voulues = d.plan.filter((l) => l.etat === etat);
     const pages = Math.max(1, Math.ceil(voulues.length / PAR_PAGE));
     const ici = Math.min(page, pages - 1);
     return h("div", null,
-      !d.ecritures ? h("div", { className: "alert alert-warning", role: "status" }, "Écritures coupées : tu peux tout regarder, rien ne sera modifié. Pour les allumer : Réglages › Plugins › Générique › Autoriser les écritures, puis recharge la page.") : null,
-      note ? h("div", { className: `alert ${note.erreur ? "alert-danger" : "alert-success"}`, role: "status" }, note.texte) : null,
-      h("section", { className: "gen-bloc gen-large" }, h("h4", null, "Écrire dans Stash"),
-        h("p", { className: "gen-note" }, d.sauvegarde ? `Dernière sauvegarde par Générique : ${date(d.sauvegarde)}${d.sauvegarde_valable ? "." : ", à refaire (plus de douze heures)."}` : "Aucune sauvegarde faite par Générique : c'est la première chose à faire."),
-        h("div", { className: "gen-actions" },
-          h("button", { className: "btn btn-primary", disabled: !d.ecritures || occupe, onClick: sauver }, "Sauvegarder Stash"),
-          h("button", { className: "btn btn-secondary", disabled: !pret || !petits.length, onClick: () => appliquer(petits) }, `Essayer ${pluriel(petits.length, "tag")}`),
-          h("button", { className: "btn btn-secondary", disabled: !pret || !aFaire.length,
-            onClick: () => { if (window.confirm(`Modifier ${aFaire.length} tags dans Stash ? Chaque changement peut être annulé.`)) appliquer(aFaire); } }, `Appliquer tout (${nombre(aFaire.length)})`),
-          occupe && avance.total ? h("button", { className: "btn btn-danger", onClick: () => { arret.current = true; } }, "Arrêter") : null,
-          occupe ? h("span", { role: "status" }, avance.total ? `${nombre(avance.fait)} sur ${nombre(avance.total)}…` : "Sauvegarde en cours…") : null)),
+      h(Alertes, { d, note }),
+      h(Ecritures, { d, occupe, avance, sauver, arreter },
+        h("button", { className: "btn btn-secondary", disabled: !pret || !petits.length, onClick: () => appliquer(petits) }, `Essayer ${pluriel(petits.length, "tag")}`),
+        h("button", { className: "btn btn-secondary", disabled: !pret || !aFaire.length,
+          onClick: () => { if (window.confirm(`Modifier ${aFaire.length} tags dans Stash ? Chaque changement peut être annulé.`)) appliquer(aFaire); } }, `Appliquer tout (${nombre(aFaire.length)})`)),
       h(Descriptions, { occupe, coller }),
-      d.a_lier.length ? h("section", { className: "gen-bloc gen-large" }, h("h4", null, "Liens StashDB"),
-        h("p", { className: "gen-note" }, `${pluriel(d.a_lier.length, "tag")} sans lien, pas encore cherchés. La recherche ne change rien dans Stash.`),
-        h("button", { className: "btn btn-secondary", disabled: occupe, onClick: lier }, "Chercher les liens")) : null,
+      d.plan.length ? h("section", { className: "gen-bloc gen-large" }, h("h4", null, "Liens StashDB"),
+        h("p", { className: "gen-note" }, !d.stashdb ? "StashDB n'est pas configurée dans ce Stash (Réglages › Fournisseurs de métadonnées › Stash-box) : aucun lien ne peut être cherché."
+          : d.a_lier.length ? `${pluriel(d.a_lier.length, "tag")} sans lien, pas encore cherchés. La recherche ne change rien dans Stash.` : "Tous les tags validés ont déjà un lien ou ont déjà été cherchés."),
+        h("button", { className: "btn btn-secondary", disabled: occupe || !d.a_lier.length, onClick: lier }, "Chercher les liens")) : null,
       d.fusions.length || d.fusionnes.length ? h(Fusions, { lignes: d.fusions, faites: d.fusionnes, pret, fusionner }) : null,
       h("div", { className: "gen-filtres", role: "group", "aria-label": "Filtrer les tags" }, ETATS.map(([e, nom]) =>
         h("button", { key: e, className: `btn btn-sm ${etat === e ? "btn-primary" : "btn-secondary"}`, "aria-pressed": etat === e, onClick: () => { setEtat(e); setPage(0); } },
@@ -374,6 +392,118 @@
           e.etat !== "annulé" ? h("button", { className: "btn btn-sm btn-secondary", disabled: !d.ecritures || occupe, onClick: () => annuler([e]) }, "Annuler") : h("span"))))) : null);
   }
 
+  // --- onglets Studios et Performers --------------------------------------------------------------------------
+
+  const GENRES = {
+    studio: { un: "studio", des: "studios", chemin: "studios", tache: "Générique : chercher les studios", image: "logo" },
+  };
+  const LISTES = [["a_remplir", "À remplir"], ["a_lier", "Lien à choisir"], ["differences", "Différences"], ["images", "Images"], ["sans_source", "Introuvables"]];
+  const AIDES = {
+    a_remplir: "Champs vides dans Stash, remplis par une fiche reliée. Décoche ce que tu ne veux pas.",
+    a_lier: "Fiches sans lien StashDB. Un nom identique ne suffit pas : compare avant de choisir.",
+    differences: "La valeur de Stash reste tant que tu ne cliques pas. « Garder » ne la proposera plus.",
+    images: "L'image en place reste tant que tu ne cliques pas sur une autre. Elle est gardée, et revient avec « Annuler ».",
+    sans_source: "StashDB ne connaît pas ces noms.",
+  };
+  const Image = ({ src, alt }) => (src ? h("img", { src, alt, loading: "lazy", referrerPolicy: "no-referrer" }) : h("div", { className: "gen-sans-image" }, "sans image"));
+  const texteDe = (v) => (Array.isArray(v) ? v.join(", ") : v === null || v === undefined || v === "" ? "vide" : String(v));
+
+  function CarteRemplir({ f, pret, appliquer }) {
+    const [non, setNon] = useState({});
+    const choisis = f.ajouts.filter((a) => !non[a.champ]);
+    return h(React.Fragment, null,
+      h("ul", { className: "gen-champs" }, f.ajouts.map((a) => h("li", { key: a.champ }, h("label", null,
+        h("input", { type: "checkbox", checked: !non[a.champ], onChange: () => setNon((n) => Object.assign({}, n, { [a.champ]: !n[a.champ] })) }),
+        h("span", null, h("b", null, a.libelle), " ", a.champ === "image" ? h("img", { className: "gen-mini", src: a.valeur, alt: "proposée", loading: "lazy", referrerPolicy: "no-referrer" }) : texteDe(a.valeur), h("small", null, ` ${a.de}`)))))),
+      h("button", { className: "btn btn-sm btn-primary", disabled: !pret || !choisis.length, onClick: () => appliquer([{ id: f.id, champs: choisis.map((a) => a.champ) }]) }, "Remplir"));
+  }
+
+  const CarteEcarts = ({ f, pret, occupe, appliquer, refuser }) => h("ul", { className: "gen-champs" }, f.ecarts.map((e) => h("li", { key: e.champ },
+    h("span", null, h("b", null, e.libelle), ` ${texteDe(e.actuel)} → ${texteDe(e.montre)}`, h("small", null, ` ${e.de}`)),
+    h("span", { className: "gen-boutons" },
+      h("button", { className: "btn btn-sm btn-primary", disabled: !pret, "aria-label": `Changer ${e.libelle} de ${f.nom}`, onClick: () => appliquer([{ id: f.id, champs: [e.champ] }]) }, "Changer"),
+      h("button", { className: "btn btn-sm btn-secondary", disabled: occupe, "aria-label": `Garder ${e.libelle} de ${f.nom}`, onClick: () => refuser(f.id, e.champ, [e.montre]) }, "Garder")))));
+
+  const CarteImages = ({ f, pret, appliquer }) => h("div", { className: "gen-galerie" }, f.images.map((x, i) =>
+    h("button", { key: x.url, className: "btn btn-secondary", disabled: !pret, "aria-label": `Prendre l'image ${i + 1} de ${x.de} pour ${f.nom}`,
+      onClick: () => { if (window.confirm(`Remplacer l'image de ${f.nom} ? L'ancienne est gardée.`)) appliquer([{ id: f.id, champs: [], image: x.url }]); } }, h(Image, { src: x.url, alt: "" }), h("small", null, x.de))));
+
+  const CarteLiens = ({ f, pret, occupe, lier, refuser }) => h(React.Fragment, null, h("div", { className: "gen-candidats" }, f.candidats.map((c) => h("article", { key: c.id },
+    h(Image, { src: c.images[0], alt: `${c.nom} sur StashDB` }),
+    h("div", null, h("p", { className: "gen-titre" }, c.nom, c.precision ? h("small", null, ` ${c.precision}`) : null), c.indices.map((t) => h(React.Fragment, { key: t }, pastille(t), " ")),
+      c.pris ? h("p", { className: "gen-note" }, `Ce lien est déjà celui de « ${c.pris} » : sans doute un doublon, à fusionner plus tard.`) : null,
+      c.scenes.length ? h("ul", { className: "gen-scenes" }, c.scenes.map((s) => h("li", { key: s.id }, h(Image, { src: s.image, alt: "" }), h("span", null, h(Link, { to: `/scenes/${s.id}` }, s.titre), h("small", null, [s.base, s.studio, s.date].filter(Boolean).join(", ")))))) : null,
+      h("button", { className: "btn btn-sm btn-primary", disabled: !pret || !!c.pris, onClick: () => lier(f.id, c.id) }, "C'est lui"))))),
+    h("button", { className: "btn btn-sm btn-secondary", disabled: occupe, onClick: () => refuser(f.id, "stash_ids", f.candidats.map((c) => c.id)) }, "Aucun de ceux-là"));
+
+  function Reseaux({ lignes, pret, creer }) {
+    const [oui, setOui] = useState({});
+    const choisis = lignes.filter((r) => oui[r.id]);
+    return h("details", { className: "gen-bloc gen-large" }, h("summary", null, `Réseaux absents de Stash : ${nombre(lignes.length)}`),
+      h("p", { className: "gen-note" }, "Coche ceux à créer. Leurs studios passent ensuite dans « À remplir ». Plex gagnera une collection « Studio: » par réseau créé."),
+      h("ul", { className: "gen-plan gen-coches" }, lignes.map((r) => h("li", { key: r.id }, h("label", null,
+        h("input", { type: "checkbox", checked: !!oui[r.id], onChange: () => setOui((o) => Object.assign({}, o, { [r.id]: !o[r.id] })) }),
+        h("span", null, h("b", null, r.nom), ` : ${r.enfants.join(", ")}`))))),
+      h("button", { className: "btn btn-primary", disabled: !pret || !choisis.length, onClick: () => creer(choisis.map((r) => r.id)) }, `Créer ${pluriel(choisis.length, "réseau").replace("réseaus", "réseaux")}`));
+  }
+
+  function Fiches({ genre, travail, lancer }) {
+    const G = GENRES[genre];
+    const [d, setD] = useState(null);
+    const [liste, setListe] = useState("a_remplir");
+    const [page, setPage] = useState(0);
+    const [cherche, setCherche] = useState("");
+    const tour = useRef(0);
+    const lire = useCallback(async () => {
+      const n = ++tour.current;
+      const x = await operation("fiches_lire", { genre, liste, page, cherche });
+      if (n === tour.current) setD(x);                       // une réponse plus ancienne n'écrase pas la dernière
+    }, [genre, liste, page, cherche]);
+    const { note, avance, derouler, demander, sauver, arreter } = useLots(lire, 10);
+    if (!d) return h("p", { className: "gen-note" }, note ? note.texte : "Chargement…");
+    const occupe = !!avance;
+    const pret = d.ecritures && d.sauvegarde_valable && !occupe;
+    const pages = Math.max(1, Math.ceil(d.voulues / d.par_page));
+    const appliquer = (choix) => derouler("fiches_appliquer", "choix", choix, (n) => `${pluriel(n, G.un)} ${n > 1 ? "modifiés" : "modifié"}`, { genre });
+    const annuler = (ns) => derouler("fiches_annuler", "numeros", ns, (n) => `${pluriel(n, G.un)} ${n > 1 ? "remis" : "remis"} comme avant`, { genre });
+    const refuser = (id, champ, valeurs) => demander("fiches_refuser", { genre, id, champ, valeurs: JSON.stringify(valeurs) }, "Enregistrement…");
+    const lier = (id, lien) => demander("fiches_lier", { genre, id, lien }, "Lien en cours…");
+    const tout = (ids) => ids.map((id) => ({ id, champs: "tout" }));
+    const outils = { pret, occupe, appliquer, refuser, lier };
+    const aller = (l) => { setListe(l); setPage(0); };
+    return h("div", null,
+      h(Alertes, { d, note }),
+      h("section", { className: "gen-bloc gen-large" }, h("h4", null, `Chercher les ${G.des}`),
+        h("p", { className: "gen-note" }, d.stashdb ? `${nombre(d.cherchees)} ${G.des} cherchés sur ${nombre(d.total)}, ${nombre(d.a_chercher)} à chercher ou à revoir (chaque trimestre). La recherche ne change rien dans Stash, mais elle occupe sa file de tâches.`
+          : "StashDB n'est pas configurée dans ce Stash (Réglages › Fournisseurs de métadonnées › Stash-box)."),
+        h("button", { className: "btn btn-secondary", disabled: !!travail || !d.a_chercher || !d.stashdb, onClick: () => lancer(G.tache) }, travail ? "Une recherche est en cours" : `Chercher ${nombre(d.a_chercher)} ${G.des}`)),
+      h(Ecritures, { d, occupe, avance, sauver, arreter },
+        h("button", { className: "btn btn-secondary", disabled: !pret || !d.lot.length, onClick: () => appliquer(tout(d.lot.slice(-5))) }, `Essayer ${pluriel(Math.min(5, d.lot.length), G.un)}`),
+        h("button", { className: "btn btn-secondary", disabled: !pret || !d.lot.length,
+          onClick: () => { if (window.confirm(`Remplir les champs vides de ${d.lot.length} ${G.des} ? Chaque changement peut être annulé.`)) appliquer(tout(d.lot)); } }, `Remplir tout (${nombre(d.lot.length)})`)),
+      genre === "studio" ? h(Descriptions, { occupe, aide: "Une ligne par studio : nom du studio | description. Elles passent dans « À remplir » et ne remplacent jamais une description déjà remplie.", coller: (texte) => demander("studios_coller", { texte }, "Lecture…") }) : null,
+      d.reseaux.length ? h(Reseaux, { lignes: d.reseaux, pret, creer: (ids) => derouler("studios_reseaux", "ids", ids, (n) => `${nombre(n)} réseau${n > 1 ? "x créés" : " créé"}`) }) : null,
+      h("div", { className: "gen-filtres", role: "group", "aria-label": `Filtrer les ${G.des}` }, LISTES.map(([k, nom]) =>
+        h("button", { key: k, className: `btn btn-sm ${liste === k ? "btn-primary" : "btn-secondary"}`, "aria-pressed": liste === k, onClick: () => aller(k) }, `${nom} (${nombre(d.comptes[k])})`)),
+        h("input", { type: "search", className: "form-control form-control-sm text-input", placeholder: `Chercher un ${G.un}`, "aria-label": `Chercher un ${G.un}`, value: cherche, onChange: (e) => { setCherche(e.target.value); setPage(0); } })),
+      h("p", { className: "gen-note gen-aide" }, AIDES[liste]),
+      d.fiches.length ? h("ul", { className: `gen-cartes gen-${genre}` }, d.fiches.map((f) => h("li", { key: `${liste}-${f.id}` },
+        h(Image, { src: f.image && adresse(f.image), alt: f.nom }),
+        h("div", { className: "gen-carte" }, h("p", { className: "gen-titre" }, h(Link, { to: `/${G.chemin}/${f.id}` }, f.nom), h("small", null, ` ${f.precision ? `${f.precision}, ` : ""}${pluriel(f.scenes, "scène")}`)),
+          liste === "a_remplir" ? h(CarteRemplir, Object.assign({ f }, outils)) : liste === "differences" ? h(CarteEcarts, Object.assign({ f }, outils))
+            : liste === "images" ? h(CarteImages, Object.assign({ f }, outils)) : liste === "a_lier" ? h(CarteLiens, Object.assign({ f }, outils)) : null))))
+        : h("p", { className: "gen-vide" }, d.cherchees ? "Rien dans cette liste." : "Lance d'abord la recherche."),
+      pages > 1 ? h("div", { className: "gen-actions" },
+        h("button", { className: "btn btn-secondary", disabled: page === 0, onClick: () => setPage(page - 1) }, "Précédents"), h("span", null, `page ${Math.min(page, pages - 1) + 1} sur ${pages}`),
+        h("button", { className: "btn btn-secondary", disabled: page + 1 >= pages, onClick: () => setPage(page + 1) }, "Suivants")) : null,
+      d.historique.length ? h("details", { className: "gen-bloc gen-large" }, h("summary", null, `Historique : ${pluriel(d.actifs.length, "changement")} en place`),
+        h("div", { className: "gen-actions gen-historique" }, h("button", { className: "btn btn-danger", disabled: !d.ecritures || occupe || !d.actifs.length,
+          onClick: () => { if (window.confirm(`Remettre ${d.actifs.length} changements comme avant ? Les réseaux créés restent.`)) annuler(d.actifs); } }, `Tout annuler (${nombre(d.actifs.length)})`)),
+        h("ul", { className: "gen-plan" }, d.historique.map((e) => h("li", { key: e.n },
+          h("div", { className: "gen-en" }, h(Link, { to: `/${G.chemin}/${e.id}` }, e.nom), h("small", null, date(e.date))), h("div", null, `${e.quoi} (${e.etat})`),
+          e.etat === "fait" || e.etat === "en cours" ? h("button", { className: "btn btn-sm btn-secondary", disabled: !d.ecritures || occupe, onClick: () => annuler([e.n]) }, "Annuler") : h("span"))))) : null);
+  }
+
   // --- page -----------------------------------------------------------------------------------------------
 
   function Page() {
@@ -382,6 +512,7 @@
     const [message, setMessage] = useState(null);
     const [occupe, setOccupe] = useState(false);
     const [travail, setTravail] = useState(null);
+    const [finies, setFinies] = useState(0);
     const vivant = useRef(true);
     useEffect(() => { vivant.current = true; return () => { vivant.current = false; }; }, []);
 
@@ -429,10 +560,10 @@
       return () => { arret = true; clearTimeout(minuteur); };
     }, [attente, charger]);
 
-    const calculer = async () => {
+    const lancer = async (tache) => {
       setMessage(null);
       try {
-        const r = await graphql("mutation T($p: ID!, $t: String) { runPluginTask(plugin_id: $p, task_name: $t) }", { p: ID, t: TACHE });
+        const r = await graphql("mutation T($p: ID!, $t: String) { runPluginTask(plugin_id: $p, task_name: $t) }", { p: ID, t: tache });
         setTravail({ id: r.runPluginTask, progress: 0 });
       } catch (e) {
         setMessage({ erreur: true, texte: e.message });
@@ -448,7 +579,8 @@
         if (!vivant.current) return;
         if (j && ["READY", "RUNNING", "STOPPING"].includes(j.status)) { setTravail({ id: travail.id, status: j.status, progress: j.progress }); return; }
         setTravail(null);
-        if (j && j.status !== "FINISHED") setMessage({ erreur: true, texte: `Calcul interrompu${j.error ? ` : ${j.error}` : ""}. Le journal de Stash dit pourquoi.` });
+        setFinies((n) => n + 1);
+        if (j && j.status !== "FINISHED") setMessage({ erreur: true, texte: `Tâche interrompue${j.error ? ` : ${j.error}` : ""}. Le journal de Stash dit pourquoi.` });
         charger();
       }, 1500);
       return () => clearTimeout(minuteur);
@@ -458,7 +590,7 @@
     return h("div", { className: "gen-page container-fluid" },
       h("header", { className: "gen-entete" }, h("h2", null, "Générique"),
         h("p", null, d ? `Version ${d.version}. ${d.resume ? `Dernier calcul : ${date(d.resume.date)}.` : "Aucun calcul."} ` : "Chargement…"),
-        h("button", { className: "btn btn-primary", disabled: !!travail, onClick: calculer }, travail ? "Calcul en cours…" : "Calculer")),
+        h("button", { className: "btn btn-primary", disabled: !!travail, onClick: () => lancer(TACHE) }, travail ? "Calcul en cours…" : "Calculer")),
       travail ? h("div", { className: "progress gen-avance", role: "progressbar", "aria-valuenow": avance, "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": "Calcul" },
         h("div", { className: "progress-bar", style: { width: `${Math.max(3, avance)}%` } }, travail.status === "READY" ? "en file" : `${avance} %`)) : null,
       d && !travail && d.calcul && d.calcul.etat === "erreur" ? h("div", { className: "alert alert-danger", role: "status" },
@@ -466,11 +598,12 @@
       message ? h("div", { className: `alert ${message.erreur ? "alert-danger" : "alert-success"}`, role: "status" }, message.texte) : null,
       attente ? h("p", { className: "gen-note", role: "status" }, `${pluriel(attente, "demande")} en attente du PC. Tu peux fermer la page : elles continuent.`) : null,
       d ? h(React.Fragment, null,
-        h("ul", { className: "nav nav-tabs", role: "tablist" }, [["mesures", "Mesures"], ["lexique", "Lexique des tags"], ["tags", "Tags"]].map(([k, nom]) =>
+        h("ul", { className: "nav nav-tabs", role: "tablist" }, [["mesures", "Mesures"], ["lexique", "Lexique des tags"], ["tags", "Tags"], ["studio", "Studios"]].map(([k, nom]) =>
           h("li", { key: k, className: "nav-item", role: "presentation" }, h("button", { type: "button", role: "tab", "aria-selected": onglet === k, className: `nav-link ${onglet === k ? "active" : ""}`, onClick: () => setOnglet(k) }, nom)))),
         h("div", { className: "gen-corps", role: "tabpanel" },
           onglet === "mesures" ? h(Mesures, { resume: d.resume, exemples: d.exemples || [] })
             : onglet === "tags" ? h(Tags)
+            : GENRES[onglet] ? h(Fiches, { key: `${onglet}-${finies}`, genre: onglet, travail, lancer })
             : h(Lexique, { lignes: d.lexique, categories: d.categories, occupe, lancer: faire, enregistrer: (lignes) => faire("lexique_enregistrer", { lignes: JSON.stringify(lignes) }), coller: (texte) => faire("lexique_coller", { texte }, true) }))) : null);
   }
 

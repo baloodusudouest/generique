@@ -1,4 +1,4 @@
-"""Accès à Stash et au relais stash-plex. Écriture : quatre textes fixes, et seulement si le réglage l'autorise."""
+"""Accès à Stash et au relais stash-plex. Écriture : des textes fixes, et seulement si le réglage l'autorise."""
 
 from __future__ import annotations
 
@@ -24,7 +24,10 @@ MUT_SAUVEGARDE = "mutation S($i: BackupDatabaseInput!) { backupDatabase(input: $
 MUT_TAG_CREER = "mutation C($i: TagCreateInput!) { tagCreate(input: $i) { id name } }"
 MUT_TAG_MODIFIER = "mutation T($i: TagUpdateInput!) { tagUpdate(input: $i) { id name description aliases parents { id } stash_ids { endpoint stash_id } } }"
 MUT_TAG_FUSIONNER = "mutation F($i: TagsMergeInput!) { tagsMerge(input: $i) { id } }"
-MUTATIONS = {MUT_SAUVEGARDE, MUT_TAG_CREER, MUT_TAG_MODIFIER, MUT_TAG_FUSIONNER}
+MUT_STUDIO_CREER = "mutation A($i: StudioCreateInput!) { studioCreate(input: $i) { id name } }"
+MUT_STUDIO_MODIFIER = ("mutation M($i: StudioUpdateInput!) { studioUpdate(input: $i) { id name details aliases urls parent_studio { id }"
+                       " stash_ids { endpoint stash_id } } }")
+MUTATIONS = {MUT_SAUVEGARDE, MUT_TAG_CREER, MUT_TAG_MODIFIER, MUT_TAG_FUSIONNER, MUT_STUDIO_CREER, MUT_STUDIO_MODIFIER}
 
 
 class Injoignable(Exception):
@@ -91,6 +94,17 @@ class Stash:
         if d.get("errors"):
             raise Injoignable(str(d["errors"])[:300])
         return d.get("data") or {}
+
+    def telecharger(self, chemin: str) -> tuple[bytes, str]:
+        """Image servie par Stash (chemin local seulement) : octets et type."""
+        if not chemin.startswith("/"):
+            raise ValueError("chemin local attendu")
+        try:
+            req = urllib.request.Request(self.url.removesuffix("/graphql") + chemin, headers=self.entetes)
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read(), r.headers.get_content_type()
+        except (urllib.error.URLError, OSError) as e:
+            raise Injoignable(f"image illisible : {str(e)[:120]}") from None
 
     def reglages_des_plugins(self) -> dict:
         return ((self.requete("query { configuration { plugins } }").get("configuration") or {}).get("plugins")) or {}

@@ -1,0 +1,184 @@
+"""Studios (et moteur commun des fiches), sur un faux Stash. Noms inventés."""
+
+import json
+import pathlib
+import sys
+
+import pytest
+
+RACINE = pathlib.Path(__file__).parent.parent / "plugin" / "Generique"
+sys.path[:0] = [str(RACINE), str(pathlib.Path(__file__).parent)]
+
+import generique  # noqa: E402
+from faux import STASHDB, TPDB, Faux, studio  # noqa: E402
+from outils import fiches as fi  # noqa: E402
+
+RESEAU = {"name": "Grand Réseau", "remote_site_id": "r1", "urls": ["https://reseau.example"], "image": "https://img.example/r1.png", "aliases": ""}
+
+
+def rep(nom, rid, parent=None, image="https://img.example/logo.png", **autres):
+    return {"name": nom, "remote_site_id": rid, "aliases": "Alias A, Alias B", "urls": ["https://www.un.example/"], "image": image, "details": None, "parent": parent, **autres}
+
+
+@pytest.fixture
+def banc(tmp_path, monkeypatch):
+    monkeypatch.setattr(fi.time, "sleep", lambda s: None)
+    faux = Faux(studios=[studio(1, "Studio Un", 40, "s1"), studio(2, "Studio Deux", 9, "s2", urls=["http://un.example"]), studio(3, "Studio Trois", 5), studio(4, "Inconnu", 1),
+                         studio(5, "Alias B", 2, "s5", image_path="http://localhost:9999/studio/5/image?t=1", parent=4)])
+    faux.fiches = {("Studio", STASHDB, "s1"): [rep("Studio Un", "s1", RESEAU)], ("Studio", STASHDB, "s2"): [rep("Studio Deux", "s2", RESEAU, image=None)],
+                   ("Studio", STASHDB, "Studio Trois"): [rep("Studio Trois", "s3")],
+                   ("Studio", STASHDB, "s5"): [rep("Alias B", "s5", {**RESEAU, "remote_site_id": "s1", "name": "Studio Un"})]}
+    faux.fichier = lambda chemin: (200, b"ancienne image", "image/png")
+    faux.plugins["Generique"] = {"ecritures": True}
+
+    def faire(mode, erreur=False, **args):
+        r = generique.principal({"server_connection": faux.connexion(tmp_path), "args": {"mode": mode, "genre": "studio",
+                                 **{k: json.dumps(v) if isinstance(v, list) else v for k, v in args.items()}}})
+        assert ("error" in r) == erreur, r
+        return r.get("error") if erreur else r["output"]
+    yield faux, faire, tmp_path
+    faux.serveur.shutdown()
+
+
+def voir(faire, liste="a_remplir", **a):
+    return {f["nom"]: f for f in faire("fiches_lire", liste=liste, **a)["fiches"]}
+
+
+def test_chercher_ne_fait_que_lire(banc):
+    faux, faire, _ = banc
+    assert "5 fiches cherchées" in faire("fiches_chercher")["message"]
+    assert not faux.ecritures and not any(q.startswith("mutation") for q in faux.recus)
+    d = faire("fiches_lire")
+    assert d["comptes"] == {"a_remplir": 3, "a_lier": 1, "differences": 1, "images": 1, "sans_source": 1}
+    assert d["a_chercher"] == 0 and "0 fiches" in faire("fiches_chercher")["message"]          # rien à redemander avant trois mois
+
+
+def test_ce_qui_est_propose(banc):
+    _, faire, _ = banc
+    faire("fiches_chercher")
+    d = voir(faire)
+    un = {a["champ"]: a["valeur"] for a in d["Studio Un"]["ajouts"]}
+    assert un == {"aliases": "Alias A", "urls": "https://www.un.example/", "image": "https://img.example/logo.png"}          # « Alias B » est le nom d'un autre studio
+    assert "urls" not in {a["champ"] for a in d["Studio Deux"]["ajouts"]}                    # même adresse écrite autrement
+    e = voir(faire, "differences")["Alias B"]["ecarts"][0]
+    assert (e["champ"], e["actuel"], e["montre"]) == ("parent", "Inconnu", "Studio Un")
+
+
+def test_remplir_puis_revenir(banc):
+    faux, faire, _ = banc
+    faire("fiches_chercher")
+    avant = json.loads(json.dumps(faux.studios[0]))
+    assert "Sauvegarde" in faire("fiches_appliquer", erreur=True, choix=[{"id": "1", "champs": "tout"}])
+    faire("tags_sauvegarder")
+    assert faire("fiches_appliquer", choix=[{"id": "1", "champs": "tout"}]) == {"faits": 1, "refuses": []}
+    s = faux.studios[0]
+    assert s["aliases"] == ["Alias A"] and s["recue"] == "https://img.example/logo.png" and s["parent_studio"] is None
+    assert faire("fiches_appliquer", choix=[{"id": "1", "champs": "tout"}])["refuses"][0]["raison"] == "rien à remplir"
+    n = faire("fiches_lire")["actifs"]
+    assert faire("fiches_annuler", numeros=n)["faits"] == 1
+    assert {k: v for k, v in faux.studios[0].items() if k != "recue"} == avant
+    assert faire("fiches_annuler", numeros=n)["refuses"][0]["raison"] == "rien à annuler"
+
+
+def test_une_difference_seulement_sur_clic(banc):
+    faux, faire, _ = banc
+    faire("fiches_chercher")
+    faire("tags_sauvegarder")
+    faire("fiches_appliquer", choix=[{"id": "5", "champs": "tout"}])
+    assert faux.studios[4]["parent_studio"] == {"id": "4"}
+    faire("fiches_refuser", id="5", champ="parent", valeurs=["Studio Un"])
+    assert not voir(faire, "differences")
+    (banc[2] / "plugin_data/generique/refus.json").unlink()
+    faire("fiches_appliquer", choix=[{"id": "5", "champs": ["parent"]}])
+    assert faux.studios[4]["parent_studio"] == {"id": "1"}
+
+
+def test_image_remplacee_et_rendue(banc):
+    faux, faire, _ = banc
+    faire("fiches_chercher")
+    faire("tags_sauvegarder")
+    assert faire("fiches_appliquer", choix=[{"id": "5", "champs": [], "image": "https://ailleurs.example/x.png"}])["refuses"]      # adresse jamais proposée
+    faire("fiches_appliquer", choix=[{"id": "5", "champs": [], "image": "https://img.example/logo.png"}])
+    faire("fiches_annuler", numeros=faire("fiches_lire")["actifs"])
+    assert faux.studios[4]["recue"] == "data:image/png;base64,YW5jaWVubmUgaW1hZ2U="
+
+
+def test_reseau_cree_puis_relie(banc):
+    faux, faire, _ = banc
+    faire("fiches_chercher")
+    faire("tags_sauvegarder")
+    assert faire("fiches_lire")["reseaux"] == [{"id": "r1", "nom": "Grand Réseau", "enfants": ["Studio Un", "Studio Deux"]}]
+    assert faire("studios_reseaux", ids=["r1"])["faits"] == 1
+    assert faire("studios_reseaux", ids=["r1"])["refuses"][0]["raison"] == "réseau déjà dans Stash"
+    nouveau = faux.studios[-1]["id"]
+    faire("fiches_appliquer", choix=[{"id": "1", "champs": ["parent"]}, {"id": "2", "champs": ["parent"]}])
+    assert [s["parent_studio"] for s in faux.studios[:2]] == [{"id": nouveau}] * 2
+
+
+def test_un_studio_n_est_jamais_son_propre_ancetre(banc):
+    faux, faire, _ = banc
+    faux.studios[0]["parent_studio"] = {"id": "5"}
+    faire("fiches_chercher")
+    assert "Alias B" not in voir(faire, "differences")
+
+
+def test_lien_choisi(banc):
+    faux, faire, _ = banc
+    faire("fiches_chercher")
+    faire("tags_sauvegarder")
+    assert voir(faire, "a_lier")["Studio Trois"]["candidats"][0]["indices"] == ["même nom"]
+    faire("fiches_lier", erreur=True, id="3", lien="autre")
+    faire("fiches_lier", id="3", lien="s3")
+    assert faux.studios[2]["stash_ids"] == [{"endpoint": STASHDB, "stash_id": "s3"}]
+    assert "Studio Trois" in voir(faire) and not voir(faire, "a_lier")
+
+
+def test_descriptions_collees_gardees_apres_une_recherche(banc):
+    faux, faire, _ = banc
+    assert faire("studios_coller", texte="Studio Un | Studio inventé.\nAbsent | x\nStudio Deux |")["message"].startswith("1 descriptions reprises ; 2 refusées")
+    faire("fiches_chercher")
+    faire("tags_sauvegarder")
+    faire("fiches_appliquer", choix=[{"id": "1", "champs": ["details"]}])
+    assert faux.studios[0]["details"] == "Studio inventé."
+
+
+def test_nom_de_studio_avec_une_barre(banc):
+    faux, faire, _ = banc
+    faux.studios[3]["name"] = "Un | Deux"
+    assert faire("studios_coller", texte="Un | Deux | Réseau inventé.")["message"] == "1 descriptions reprises"
+
+
+def test_base_en_panne_rien_n_est_perdu(banc):
+    faux, faire, _ = banc
+    faux.bases_en_panne = {STASHDB}
+    assert "5 à redemander" in faire("fiches_chercher")["message"]
+    faux.bases_en_panne = set()
+    assert "5 fiches cherchées" in faire("fiches_chercher")["message"]
+
+
+@pytest.mark.parametrize("panne,faits", [("avant", 0), ("apres", 1)])
+def test_panne_pendant_l_ecriture(banc, panne, faits):
+    faux, faire, _ = banc
+    faire("fiches_chercher")
+    faire("tags_sauvegarder")
+    faux.panne_ecriture = panne
+    assert faire("fiches_appliquer", choix=[{"id": "1", "champs": ["aliases"]}])["faits"] == faits
+    assert len(faire("fiches_lire")["actifs"]) == faits
+
+
+def test_annuler_refuse_si_la_fiche_a_change(banc):
+    faux, faire, _ = banc
+    faire("fiches_chercher")
+    faire("tags_sauvegarder")
+    faire("fiches_appliquer", choix=[{"id": "1", "champs": ["aliases"]}])
+    faux.studios[0]["aliases"] = ["À la main"]
+    assert "a changé depuis" in faire("fiches_annuler", numeros=faire("fiches_lire")["actifs"])["refuses"][0]["raison"]
+    assert faux.studios[0]["aliases"] == ["À la main"]
+
+
+def test_base_qui_ne_connait_pas_les_identifiants(banc):
+    faux, faire, _ = banc
+    faux.studios.append(studio(6, "Studio Six", 1, "t6", base=TPDB))
+    faux.fiches[("Studio", TPDB, "Studio Six")] = [rep("Homonyme", "autre"), rep("Studio Six", "t6", details="Texte")]
+    faire("fiches_chercher")
+    assert "description" in {a["libelle"] for a in voir(faire)["Studio Six"]["ajouts"]}

@@ -65,3 +65,35 @@
 .gen-fusions, .gen-relecture { margin-bottom: 1rem; }
 .gen-plan.gen-coches li { grid-template-columns: minmax(0, 1fr) auto; }
 .gen-coches label { display: flex; gap: 0.6rem; align-items: baseline; margin: 0; cursor: pointer; }
+.gen-cartes { list-style: none; padding: 0; margin: 0 0 1rem; }
+.gen-cartes > li { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 1rem; padding: 1rem 0; border-top: 1px solid rgba(138, 155, 168, 0.25); align-items: start; }
+.gen-cartes > li > img, .gen-cartes > li > .gen-sans-image { width: 9rem; max-height: 9rem; object-fit: contain; }
+.gen-performer > li > img { max-height: 14rem; border-radius: 4px; }
+.gen-sans-image { display: grid; place-items: center; min-height: 5rem; border: 1px dashed rgba(138, 155, 168, 0.4); border-radius: 4px; color: #a7b6c2; font-size: 0.8rem; }
+.gen-carte { min-width: 0; }
+.gen-titre small, .gen-champs small { color: #a7b6c2; font-weight: 400; }
+.gen-champs { list-style: none; padding: 0; margin: 0 0 0.75rem; }
+.gen-champs li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1rem; padding: 0.25rem 0; overflow-wrap: anywhere; }
+.gen-champs li > span, .gen-champs label > span { min-width: 0; }
+.gen-champs label { display: flex; gap: 0.6rem; align-items: baseline; margin: 0; cursor: pointer; min-width: 0; }
+.gen-champs b { margin-right: 0.3rem; }
+.gen-boutons { display: flex; gap: 0.5rem; }
+.gen-mini { max-width: 8rem; max-height: 6rem; vertical-align: middle; }
+.gen-galerie { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.gen-galerie .btn { display: grid; gap: 0.3rem; padding: 0.4rem; }
+.gen-galerie img { width: 9rem; height: 9rem; object-fit: contain; }
+.gen-candidats { display: grid; gap: 1rem; margin-bottom: 0.75rem; }
+.gen-candidats article { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 1rem; background: rgba(138, 155, 168, 0.1); border-radius: 6px; padding: 0.75rem; }
+.gen-candidats article > img { width: 9rem; max-height: 14rem; object-fit: contain; }
+.gen-candidats .btn { margin-top: 0.5rem; }
+.gen-scenes { list-style: none; padding: 0; margin: 0.6rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0.5rem; }
+.gen-scenes li { display: flex; gap: 0.5rem; min-width: 0; overflow-wrap: anywhere; }
+.gen-scenes img, .gen-scenes .gen-sans-image { width: 5rem; min-height: 0; aspect-ratio: 16 / 9; object-fit: cover; flex: none; }
+.gen-scenes small { display: block; color: #a7b6c2; }
+.gen-aide { margin: 0 0 1rem; }
+@media (max-width: 767px) {
+  .gen-cartes > li, .gen-candidats article { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.75rem; }
+  .gen-cartes > li > img, .gen-cartes > li > .gen-sans-image, .gen-candidats article > img, .gen-candidats article > .gen-sans-image { width: 5.5rem; }
+  .gen-page .nav-tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .gen-page .nav-tabs .nav-link { white-space: nowrap; }
+}
